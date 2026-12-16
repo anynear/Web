@@ -356,6 +356,8 @@ button { font: inherit; color: inherit; }
 .att-voice-btn { flex: none; }
 .att-voice-btn:disabled { opacity: 0.5; cursor: default; }
 .att-voice-body { flex: 1; min-width: 0; display: grid; gap: 4px; padding: 8px 0; }
+.att-voice-seek { padding: 8px 0; margin: -8px 0; cursor: pointer; touch-action: none; }
+.att-voice-seek.off { cursor: default; }
 .att-voice-track { height: 4px; border-radius: 2px; background: rgba(100, 116, 139, 0.3); overflow: hidden; }
 .att-voice-track span { display: block; height: 100%; background: currentColor; }
 .att-voice-time { font-size: 0.8rem; opacity: 0.8; font-variant-numeric: tabular-nums; }

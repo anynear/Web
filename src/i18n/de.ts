@@ -740,6 +740,7 @@ export const de = {
     noticeHere: 'Hat den Standort gesendet',
     noticeArrived: (label: string | null) => (label ? `Ist angekommen: ${label}` : 'Ist angekommen'),
     mutualStart: 'Standort freigeben',
+    sharingMenu: 'Standortfreigabe',
     mutualTitle: (name: string) => `Standort für ${name} freigeben`,
     mutualText: 'Ihr seht euch erst, wenn die Person annimmt. Dann gilt die Stufe für euch beide.',
     mutualArea: 'Ungefähr',

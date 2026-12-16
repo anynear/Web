@@ -61,7 +61,7 @@ import {
 import type { LinkPreview } from 'anmp-core'
 import { Avatar } from './Avatar'
 import { Button, Confirm, CopyLink, Dialog, Qr } from './components'
-import { formatDay, formatListTime, formatSize, formatTime, formatVoiceDuration, isSameDay, splitLinks } from './format'
+import { formatDay, formatListTime, formatSize, formatTime, formatVoiceDuration, isSameDay, seekTarget, splitLinks } from './format'
 import * as Icons from './icons'
 import { SharingDialog, SpotEvent, canShareWith } from './Place'
 import { SosEventCard } from './Requests'
@@ -954,6 +954,17 @@ function VoicePlayer({ url, durationMs, status }: { url: string | null; duration
     }
   }
 
+  /** Click or drag on the bar: listen again from there, at the very left from the start (as in the app). */
+  function seek(e: PointerEvent) {
+    const el = audio.current
+    const track = e.currentTarget as HTMLElement
+    if (!el || !url || total <= 0) return
+    const box = track.getBoundingClientRect()
+    const to = seekTarget((e.clientX - box.left) / box.width, total)
+    el.currentTime = to / 1000
+    setPosition(to)
+  }
+
   const active = playing || position > 0
   const progress = total > 0 ? Math.min(1, position / total) : 0
   const label = failed
@@ -971,8 +982,20 @@ function VoicePlayer({ url, durationMs, status }: { url: string | null; duration
         {playing ? <Icons.Pause /> : <Icons.Play />}
       </button>
       <div class="att-voice-body">
-        <div class="att-voice-track" role="progressbar" aria-label={texts.attachment.voice} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
-          <span style={{ width: `${progress * 100}%` }} />
+        <div
+          class={`att-voice-seek ${url ? '' : 'off'}`}
+          onPointerDown={(e) => {
+            if (!url) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            seek(e)
+          }}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) seek(e)
+          }}
+        >
+          <div class="att-voice-track" role="progressbar" aria-label={texts.attachment.voice} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
+            <span style={{ width: `${progress * 100}%` }} />
+          </div>
         </div>
         <span class={`att-voice-time ${failed ? 'warn' : ''}`}>{label}</span>
       </div>
@@ -1329,7 +1352,7 @@ function Composer({
         </button>
         {/* „Standort freigeben“ in a chat with one person (ADR 0123 §2); the app has it in the „+“. */}
         {mutualWith && (
-          <button type="button" class="icon-btn attach-btn" aria-label={texts.place.mutualStart} title={texts.place.mutualStart} onClick={() => (mutualOpen.value = true)}>
+          <button type="button" class="icon-btn attach-btn" aria-label={texts.place.sharingMenu} title={texts.place.sharingMenu} onClick={() => (mutualOpen.value = true)}>
             <Icons.Map />
           </button>
         )}
