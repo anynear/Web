@@ -77,3 +77,9 @@ export function formatVoiceDuration(ms: number): string {
   const seconds = Math.floor((Math.max(0, ms) + 500) / 1000)
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
+
+/** Where a touch at `fraction` of the bar leads in a recording of `durationMs`: never quite to the end, so that something is heard (as in the app). */
+export function seekTarget(fraction: number, durationMs: number): number {
+  const at = Math.floor(Math.min(1, Math.max(0, fraction)) * durationMs)
+  return Math.min(at, Math.max(0, durationMs - 300))
+}

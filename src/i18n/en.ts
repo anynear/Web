@@ -742,6 +742,7 @@ export const en: Texts = {
     noticeHere: 'Sent a location',
     noticeArrived: (label: string | null) => (label ? `Has arrived: ${label}` : 'Has arrived'),
     mutualStart: 'Share location',
+    sharingMenu: 'Location sharing',
     mutualTitle: (name: string) => `Share location with ${name}`,
     mutualText: 'You see each other only once the person accepts. Then the level holds for both of you.',
     mutualArea: 'Approximate',
