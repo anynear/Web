@@ -12,20 +12,21 @@ import {
 } from "../core/session";
 import { formatLongDate } from "./format";
 import { AlertsDialogs, ChannelPage } from "./Alerts";
-import { LifeSignFullScreen } from "./LifeSigns";
 import { Chat } from "./Chat";
 import { Button, Spinner } from "./components";
-import { ConversationList } from "./ConversationList";
+import { Rail, Sidebar } from "./Sidebar";
+import { TopBar } from "./TopBar";
+import { ShortcutsDialog, useShortcuts } from "./Shortcuts";
 import { Details } from "./Details";
 import { Dialogs } from "./Dialogs";
 import { LoginDialog } from "./Login";
 import { Viewer } from "./Viewer";
-import { FilesPage, FilesSearchPage } from "./Files";
+import { FilesHome } from "./Files";
 import {
   alertSel,
-  filesQuery,
   filesSel,
   forwarding,
+  newMessage,
   pane,
   section,
   supportKind,
@@ -36,7 +37,6 @@ import { Pairing } from "./Pairing";
 import { Settings } from "./Settings";
 import { SupportPage } from "./Support";
 import { RadioSetupPage } from "./RadioSetup";
-import { SosAskDialog, WhoSeesMePage } from "./Place";
 import { SosBanner, SosCallDialog } from "./Sos";
 import { RequestsPage } from "./Requests";
 
@@ -127,57 +127,61 @@ function UpdateBar() {
   );
 }
 
+/**
+ * The messenger (ADR 0131 §3): the switch between „Privat“ and organisations on the left, the top bar with the search,
+ * the sidebar, in the middle what is open, and on the right the details of the conversation. Narrow screens show one
+ * of them at a time.
+ */
 function Main() {
+  useShortcuts();
   const conv = openConv.value;
   const sel = filesSel.value;
   const channel = alertSel.value;
-  const right =
-    section.value === "files"
-      ? filesQuery.value.trim()
-        ? "filesSearch"
-        : sel === "passwords"
+  const middle =
+    pane.value === "settings" ||
+    pane.value === "support" ||
+    pane.value === "radio" ||
+    pane.value === "requests"
+      ? pane.value
+      : section.value === "files"
+        ? sel === "passwords"
           ? "passwords"
           : sel
             ? "files"
             : "none"
-      : section.value === "alerts"
-        ? channel
-          ? "channel"
-          : "none"
-        : pane.value === "settings" ||
-            pane.value === "support" ||
-            pane.value === "radio" ||
-            pane.value === "whoSeesMe" ||
-            pane.value === "requests"
-          ? pane.value
+        : section.value === "alerts"
+          ? channel
+            ? "channel"
+            : "none"
           : conv
-            ? pane.value
+            ? "chat"
             : "none";
+  const details = middle === "chat" && pane.value === "details";
+  const list = middle === "none" || !!forwarding.value || newMessage.value;
   return (
     <div class="shell-frame">
       <SosBanner />
       <div
-        class={`shell ${right === "none" || forwarding.value ? "show-list" : "show-main"}`}
+        class={`shell ${list ? "show-list" : "show-main"} ${details ? "with-details" : ""}`}
       >
-        <ConversationList />
+        <Rail />
+        <TopBar />
+        <Sidebar />
         <main class="main">
-          {right === "settings" && <Settings />}
-          {right === "radio" && <RadioSetupPage />}
-          {right === "whoSeesMe" && <WhoSeesMePage />}
-          {right === "requests" && <RequestsPage />}
-          {right === "support" && (
+          {middle === "settings" && <Settings />}
+          {middle === "radio" && <RadioSetupPage />}
+          {middle === "requests" && <RequestsPage />}
+          {middle === "support" && (
             <SupportPage key={supportKind.value} kind={supportKind.value} />
           )}
-          {right === "details" && conv && <Details key={conv} conv={conv} />}
           {/* New per conversation: list, search and draft depend on the conversation. */}
-          {right === "chat" && conv && <Chat key={conv} conv={conv} />}
-          {right === "files" && sel && <FilesPage key={sel} scope={sel} />}
-          {right === "filesSearch" && <FilesSearchPage />}
-          {right === "passwords" && <PasswordsPage />}
-          {right === "channel" && channel && (
+          {middle === "chat" && conv && <Chat key={conv} conv={conv} />}
+          {middle === "files" && <FilesHome />}
+          {middle === "passwords" && <PasswordsPage />}
+          {middle === "channel" && channel && (
             <ChannelPage key={channel} id={channel} />
           )}
-          {right === "none" && (
+          {middle === "none" && (
             <div class="placeholder">
               <img
                 src="/brand/anynear-emblem.svg"
@@ -185,20 +189,20 @@ function Main() {
                 height="64"
                 alt=""
               />
-              <p>
-                {section.value === "alerts"
-                  ? texts.alerts.pick
-                  : texts.chat.pick}
-              </p>
+              <p>{texts.chat.pick}</p>
             </div>
           )}
         </main>
+        {details && conv && (
+          <aside class="aside">
+            <Details key={conv} conv={conv} />
+          </aside>
+        )}
         <Dialogs />
         <AlertsDialogs />
         <LoginDialog />
-        <LifeSignFullScreen />
-        <SosAskDialog />
         <SosCallDialog />
+        <ShortcutsDialog />
         <Viewer />
       </div>
     </div>

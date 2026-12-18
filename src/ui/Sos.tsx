@@ -3,8 +3,8 @@
 // never rings; it has no map of its own, so the place opens on OpenStreetMap, only by a button.
 import { useState } from "preact/hooks";
 import { texts } from "../i18n";
-import { accuracyText, mapLink, nameOf } from "../core/lifesigns";
-import { me } from "../core/session";
+import { accuracyText, mapLink } from "../core/mapPlace";
+import { me, personName } from "../core/session";
 import {
   careSos,
   sosCalls,
@@ -36,15 +36,15 @@ export function SosBanner() {
       {call.own
         ? t.ownBanner
         : call.fromCheckIn
-          ? t.missedTitle(nameOf(call.owner))
-          : t.activeBanner(nameOf(call.owner))}
+          ? t.missedTitle(personName(call.owner))
+          : t.activeBanner(personName(call.owner))}
     </button>
   );
 }
 
 function caringText(call: SosCallView): string {
   const t = texts.sos;
-  const names = call.caring.map(nameOf);
+  const names = call.caring.map((p) => personName(p));
   return names.length === 0
     ? t.nobodyCares
     : names.length === 1
@@ -58,7 +58,7 @@ export function SosCallDialog() {
   const call = sosCalls.value.find((c) => c.id === id);
   if (!call) return null;
   const t = texts.sos;
-  const who = nameOf(call.owner);
+  const who = personName(call.owner);
   const mine =
     me.value?.personId != null && call.caring.includes(me.value.personId);
   const close = () => (sosOpen.value = null);

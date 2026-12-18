@@ -1,4 +1,4 @@
-// „Kreis ansehen“ and „Kontakt ansehen“ as in the app: actions at the top (message, search in chat, edit),
+// „Kreis ansehen“ and „Kontakt ansehen“ in the column right of the conversation (ADR 0131 §3): actions at the top (message, search in chat, edit),
 // invite, members, storage of the circle, invalidate invitation links, leave or remove contact.
 import type { ComponentChildren } from 'preact'
 import { useSignal } from '@preact/signals'
@@ -35,8 +35,6 @@ import { MAX_CONTACT_NAME } from '../core/contactNames'
 import { circleSummary, originOf } from './People'
 import { StoreList } from './Files'
 import * as Icons from './icons'
-import { PersonSharings } from './Requests'
-import { canShareWith } from './Place'
 import { chatSearch, pane } from './nav'
 
 export function Details({ conv }: { conv: ConvKey }) {
@@ -44,10 +42,10 @@ export function Details({ conv }: { conv: ConvKey }) {
   return (
     <section class="page">
       <header class="page-head">
-        <button type="button" class="icon-btn" aria-label={texts.nav.back} onClick={() => (pane.value = 'chat')}>
-          <Icons.Back />
-        </button>
         <h1>{kind === 'circle' ? texts.circle.details : texts.contact.details}</h1>
+        <button type="button" class="icon-btn head-action" aria-label={texts.nav.close} title={texts.nav.close} onClick={() => (pane.value = 'chat')}>
+          <Icons.Close />
+        </button>
       </header>
       <div class="page-body">{kind === 'circle' ? <CircleDetails id={id} /> : <ContactDetails id={id} />}</div>
     </section>
@@ -312,8 +310,6 @@ function ContactDetails({ id }: { id: string }) {
         {renamable && <ActionTile icon={<Icons.Edit />} label={texts.contact.changeName} onClick={() => setAsk('name')} />}
         {p?.contact && <ActionTile icon={<Icons.Share />} label={texts.people.shareContact} onClick={() => setAsk('share')} />}
       </div>
-      {/* „Freigaben“ (ADR 0123 §7): the place and SOS with this person, each to end here. */}
-      {canShareWith(id) && <PersonSharings personId={id} />}
       {shared.length > 0 && (
         <Section title={texts.contact.inCircles}>
           {shared.map((c) => (

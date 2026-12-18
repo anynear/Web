@@ -1,15 +1,15 @@
 // Guided steps after pairing (ADR 0073 §9), as in the app after the name: per step one sentence, one main button,
-// „Später“. Background and radio do not exist in the browser; name and picture come from the phone.
+// „Später“. Background and radio do not exist in the browser, official warnings are in the app only (ADR 0131); name
+// and picture come from the phone.
 import { useEffect, useState } from 'preact/hooks'
 import { texts } from '../i18n'
-import { curatedChannel, enableOfficial, officialAvailable } from '../core/channels'
 import { planGuide, type GuideStep } from '../core/guide'
 import { enableNotifications, finishGuide, notificationsToSwitchOn } from '../core/session'
-import { Button, Spinner } from './components'
+import { Button } from './components'
 import * as Icons from './icons'
 
 function currentPlan(): GuideStep[] {
-  return planGuide(notificationsToSwitchOn(), officialAvailable.peek(), !!curatedChannel.peek())
+  return planGuide(notificationsToSwitchOn())
 }
 
 export function Guide() {
@@ -17,7 +17,6 @@ export function Guide() {
   const [steps] = useState(currentPlan)
   const [index, setIndex] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
   const step = steps[index]
   // Nothing to do (everything allowed or the browser cannot do it): straight to the main view.
   useEffect(() => {
@@ -25,7 +24,6 @@ export function Guide() {
   }, [step])
   if (!step) return null
   const next = () => {
-    setFailed(false)
     if (index < steps.length - 1) setIndex(index + 1)
     else finishGuide()
   }
@@ -59,47 +57,10 @@ export function Guide() {
     </>
   )
 
-  const alerts = (
-    <>
-      <Icons.Warning />
-      {label && <p class="muted small">{label}</p>}
-      <h1>{texts.guide.alertsTitle}</h1>
-      <p class="lead">{texts.guide.alertsText}</p>
-      <p class="muted">{texts.guide.alertsLocationNote}</p>
-      {failed && (
-        <p class="error" role="status">
-          {texts.guide.alertsFailed}
-        </p>
-      )}
-      <div class="guide-actions">
-        <Button
-          kind="main"
-          disabled={busy}
-          onClick={async () => {
-            if (failed) return next()
-            setBusy(true)
-            // Subscribes to the channel; the browser then asks for the approximate location (only for the district).
-            const r = await enableOfficial().catch(() => 'invalid')
-            setBusy(false)
-            if (r === 'joined' || r === 'already') next()
-            else setFailed(true)
-          }}
-        >
-          {busy && <Spinner />} {failed ? texts.guide.next : texts.guide.alertsTurnOn}
-        </Button>
-        {!failed && (
-          <Button kind="quiet" disabled={busy} onClick={next}>
-            {texts.guide.later}
-          </Button>
-        )}
-      </div>
-    </>
-  )
-
   return (
     <main class="pairing">
       <div class="pairing-card guide-card">
-        {step === 'notifications' ? notifications : alerts}
+        {notifications}
         {back && (
           <Button kind="quiet" onClick={back}>
             {texts.guide.back}

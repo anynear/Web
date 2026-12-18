@@ -1,13 +1,13 @@
-// „Kreise“ as in the app (ADR 0100, CirclesScreen): start a circle, accept an invite, the circles; tapping opens the
-// circle page. „Neue Nachricht“ (NewMessageScreen): circles and contacts to write to, plus „Kontakt hinzufügen“.
+// „Neue Nachricht“ (NewMessageScreen): circles and contacts to write to, plus „Kontakt hinzufügen“.
 import { computed, useSignal } from '@preact/signals'
 import { texts } from '../i18n'
 import { circleKey, directKey, type ConvKey } from '../core/messages'
-import { circles, me, open, openConv, people, supportPeer, type CircleView, type Person } from '../core/session'
+import { circles, me, people, supportPeer, type CircleView, type Person } from '../core/session'
 import { Avatar } from './Avatar'
 import { Button } from './components'
 import * as Icons from './icons'
-import { chatSearch, dialog, forwarding, newMessage, pane } from './nav'
+import { dialog, forwarding, newMessage } from './nav'
+import { goConv } from './go'
 import { forwardInto, forwardPreview } from './Chat'
 
 /** All known people except oneself, by name. */
@@ -45,16 +45,8 @@ export function pickHits(q: string, exclude: ReadonlySet<string> = new Set()): {
   }
 }
 
-/** Opens the conversation with a circle or contact chosen from [PickSections]. */
-function pick(key: ConvKey) {
-  newMessage.value = false
-  pane.value = 'chat'
-  chatSearch.value = false
-  open(key)
-}
-
 /** „Kreise“ and „Kontakte“ to choose from, as on „Neue Nachricht“; also below the search hits of „Nachrichten“. */
-export function PickSections({ hits, onPick = pick }: { hits: ReturnType<typeof pickHits>; onPick?: (key: ConvKey) => void }) {
+export function PickSections({ hits, onPick = goConv }: { hits: ReturnType<typeof pickHits>; onPick?: (key: ConvKey) => void }) {
   return (
     <>
       {hits.circles.length > 0 && (
@@ -105,16 +97,11 @@ export function NewMessageNav() {
           return
         }
         forwarding.value = null
-        pane.value = 'chat'
-        chatSearch.value = false
-        open(key)
+        goConv(key)
       })
       return
     }
-    newMessage.value = false
-    pane.value = 'chat'
-    chatSearch.value = false
-    open(key)
+    goConv(key)
   }
   const back = () => {
     if (forward) forwarding.value = null
@@ -146,59 +133,6 @@ export function NewMessageNav() {
           <Icons.Plus size={18} /> {texts.list.startCircle}
         </Button>
       </div>}
-    </div>
-  )
-}
-
-/** The „Kreise“ section of the sidebar. */
-export function CirclesNav() {
-  const query = useSignal('')
-  const all = circles.value
-  const shown = all.filter((c) => matches(query.value, c.name))
-  return (
-    <div class="people-nav">
-      <div class="people-own">
-        <Button kind="main" class="people-wide" onClick={() => (dialog.value = 'startCircle')}>
-          <Icons.Plus size={18} /> {texts.list.startCircle}
-        </Button>
-      </div>
-      {all.length > 0 && (
-        <div class="list-tools">
-          <input class="input search" type="search" placeholder={texts.people.searchCircles} value={query.value} onInput={(e) => (query.value = e.currentTarget.value)} />
-        </div>
-      )}
-      <div class="files-nav">
-        {all.length === 0 ? (
-          <p class="muted small nav-note">{texts.people.circleExplained}</p>
-        ) : shown.length === 0 ? (
-          <p class="muted small nav-note">{texts.people.noResults}</p>
-        ) : (
-          <>
-            <h2 class="section-title nav-title">{texts.people.yourCircles}</h2>
-            {shown.map((c) => {
-              const active = openConv.value === circleKey(c.id) && pane.value === 'details'
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  class={`conv ${active ? 'active' : ''}`}
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => {
-                    pane.value = 'details'
-                    open(circleKey(c.id))
-                  }}
-                >
-                  <Avatar id={c.id} kind="circle" size={40} image={c.image} />
-                  <span class="conv-body">
-                    <span class="conv-name">{c.name}</span>
-                    <span class="conv-preview">{circleSummary(c)}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </>
-        )}
-      </div>
     </div>
   )
 }

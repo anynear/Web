@@ -22,8 +22,13 @@ are not published.
 - Start circles, join by invitation link, invite (link and QR), view and remove members, leave; rename a circle,
   circle picture, invalidate old invitation links.
 - Own contact link (QR code and link, in the settings), add and remove a contact by link, direct messages.
-- “Circles” as in the app: start, join and open circles; “New message” lists circles and contacts to write to, with
-  “Add a contact”.
+- Layout of a desktop messenger (ADR 0131): on the left the switch for “Personal” (organizations follow, ADR 0130),
+  next to it one sidebar with “Unread”, circles, direct messages, channels and the storage (sections fold, “+” starts
+  something new); a top bar with a search that jumps to a conversation, circle, contact or channel (⌘K or Ctrl+K) and
+  the menu behind the own picture; the same search finds messages in all conversations (in what this browser holds);
+  “New messages” marks where reading goes on; keyboard shortcuts (`src/ui/Shortcuts.tsx`, listed with ⌘/ or Ctrl+/);
+  details of a circle or contact in a column right of the conversation. Narrow
+  screens show one of these at a time. “New message” lists circles and contacts to write to, with “Add a contact”.
 - Invitation links to circles, contacts and channels appear in the chat as a card with “Join”, “Add”, “Subscribe” or
   “Open” (`previewLink` of the core).
 - Messages with states as in the app (Sending, Sent, Delivered, Read, “Read by 1 of 3”), reactions, clickable web
@@ -32,17 +37,16 @@ are not published.
 - Alerts (ADR 0062): active alarms and warnings at the top, channels with their latest alert, history with state
   (active, all clear, expired), pictures and link; create a channel, subscribe by link (paste it or `/a#…` as a deep
   link), share, send an alert (without attachments), addresses for devices with examples, reset the link, leave.
-  Official warnings only if `OFFICIAL_ALERTS_LINK` is set in `src/core/alerts.ts`, and only for your own district: when
-  you switch them on, the browser asks for the approximate location, the district is determined in the browser and only
-  the district is saved; without a district the web app neither shows nor announces any official warning. Every alert
+  Official warnings (curated channels) and signs of life are in the app only; the web app hides curated channels
+  that come from the phone. Every alert
   shows a notice (including info alerts and your own, once each), which can be switched off per channel; alarms stay on
   screen, but in the browser they do not become loud as they do in the app.
 - Files: “My files” and the files of the circles, upload (also by dragging), open, save, search, kinds and titles,
-  sorting, photo view, rotate photos, bin (deleted files stay for a few days), status in the network, usage of the
-  quota and a preview of the planned subscription plans (prices from `anynear.app/v1/abo.json`).
+  sorting, photo view, rotate photos, bin (deleted files stay for a few days), status in the network and usage of the
+  quota.
 - Passwords as in the app, unlocked with the computer's lock (passkey with PRF): view, copy, create, change and delete
   logins, one-time codes.
-- “Set up a radio” (menu ⋮, also at `/radio` without pairing, ADR 0095): installs Meshtastic on a radio on the
+- “Set up a radio” (a page of its own at `/radio`, also without pairing, ADR 0095): installs Meshtastic on a radio on the
   USB cable in Chrome or Edge on a computer (WebSerial); ESP32 through the ROM loader of the core, nRF52 as a file on
   the radio's drive (File System Access API, otherwise download). Pairing and settings afterwards are done by the app.
 - Check-ins (ADR 0083): start a check-in for a circle, follow the check-ins of others and respond (“I'll check”);
@@ -65,10 +69,10 @@ are not published.
 | `src/core/db.ts`, `storage.ts` | History, files you sent yourself and the encrypted files of the core (including alerts) in IndexedDB; keys and state of the core in `localStorage` (prefix `app:`); the IndexedDB is called `web` |
 | `src/core/vault.ts`, `passwords.ts`, `lock.ts` | Password file in the format of the app, sync through the password space, lock by passkey with PRF |
 | `src/core/alerts.ts`, `channels.ts` | Alerts and channels: rules as in the app (pure), state and actions from the core |
-| `src/core/regions.ts`, `regions/` | District for the approximate location (nearest municipality center point); table as CSV, copy from the app, loaded only when needed |
 | `src/core/media.ts` | Reduce photos in size, file types, limits as in the app |
 | `src/core/radioSetup.ts` | Radio setup over USB: serial line for the loader of the core, radios.json with fallback, writing to the drive |
-| `src/ui/` | User interface (Preact): pairing, overview, conversation, details, settings, dialogs |
+| `src/ui/` | User interface (Preact): pairing, frame (`App`, `Sidebar`, `TopBar`, `go`), conversation, details, settings, dialogs |
+| `src/core/sidebar.ts` | Sections of the sidebar and hits of the quick switcher |
 | `src/i18n/` | Texts in German and English, same keys (a test checks this) |
 | `scripts/anmp.mjs` | builds the ANMP core as JS (ES modules) and puts it into `vendor/anmp-core` |
 | `test/` | Unit tests (Vitest) |
@@ -136,17 +140,6 @@ Changes to `main` are made only by pull request with green CI; nobody pushes to 
 GPL-3.0-or-later (`LICENSE`, `NOTICE`); a commercial license is available (`COMMERCIAL.md`), except for the
 Meshtastic® layer, which stays GPL-only. Names and logos are
 excluded (`TRADEMARKS.md`).
-
-For official warnings, the web app determines the district from the approximate location in the browser, using a table
-of municipality center points under `src/core/regions/` (unchanged copy from the app, generated there with
-`scripts/regions.py`). Source: Gemeindeverzeichnis-Informationssystem GV-ISys (municipality directory), “Alle politisch
-selbständigen Gemeinden mit ausgewählten Merkmalen am 31.12.2025 (4. Quartal)” (file `AuszugGV4QAktuell.xlsx`,
-published January 2026, downloaded on 4 November 2026 from
-[destatis.de](https://www.destatis.de/DE/Themen/Laender-Regionen/Regionales/Gemeindeverzeichnis/Administrativ/Archiv/GVAuszugQ/AuszugGV4QAktuell.html)).
-© Statistisches Bundesamt (Destatis), 2026, on behalf of the Herausgebergemeinschaft Statistische Ämter des Bundes und
-der Länder; geographic center point coordinates: Bundesamt für Kartographie und Geodäsie (BKG). Reproduction and
-distribution, also in part, are permitted provided the source is cited. The source is also cited in the web app under
-“Official warnings” → “More about this”.
 
 ## Open
 

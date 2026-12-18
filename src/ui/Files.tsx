@@ -2,10 +2,8 @@
 // Photos are downscaled as in the app and saved without metadata; other files stay as they are.
 import { useSignal } from '@preact/signals'
 import { DocIndex, DocItem, DocKind, FileOrder, FileTitles, type StoredFile } from 'anmp-core'
-import { Fragment } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { texts } from '../i18n'
-import { compareValue, freePlan, interestUrl, loadAbo, paidPlans, planCompare, planFeatures, planName, type AboCompare, type AboPlan, type AboPreview, yearlyPerMonth, yearlySaving } from '../core/abo'
 import { LIMITS, mimeOf, prepareFile, rotateStoreImage, saveBytes } from '../core/media'
 import { rememberNetStates } from '../core/netState'
 import {
@@ -27,11 +25,10 @@ import {
   storage,
   type StoreScope,
 } from '../core/session'
-import { Avatar } from './Avatar'
 import { Button, Spinner } from './components'
 import { formatShortDate, formatSize, formatStorageSize } from './format'
 import * as Icons from './icons'
-import { filesQuery, filesSel, section } from './nav'
+import { filesQuery, filesSel } from './nav'
 import { openViewer } from './Viewer'
 import { local } from '../core/storage'
 
@@ -57,74 +54,28 @@ const choosable = [...DocKind.getInstance().choosable]
 
 const dateFmt = new Intl.DateTimeFormat(texts.dateLocale, { day: 'numeric', month: 'long', year: 'numeric' })
 
-/** Left list in the section „Ablage“. */
-export function FilesNav() {
-  const sel = filesSel.value
-  // Support requests (ADR 0065) have no storage for users; support still sees it.
-  const live = circles.value.filter((c) => !c.removed && !isSupportCircle(c.id))
-  // Sum across all storages (ADR 0079): list them all once when the storages page opens.
+/**
+ * „Meine Ablage“ in the middle: usage of the quota, the search across all storages (ADR 0070 §7) and the own files.
+ * The storage of a circle is on the page of the circle.
+ */
+export function FilesHome() {
+  // Sum across all storages (ADR 0079): list them all once when the page opens.
   useEffect(() => {
     void refreshStorage()
   }, [])
-  return (
-    <div class="files-nav">
-      <StorageMeter />
-      <input
-        type="search"
-        class="store-search nav-search"
-        placeholder={texts.files.searchAll}
-        value={filesQuery.value}
-        onInput={(e) => (filesQuery.value = e.currentTarget.value)}
-      />
-      <h2 class="section-title nav-title">{texts.files.personal}</h2>
-      <button type="button" class={`conv ${sel === 'mine' ? 'active' : ''}`} onClick={() => (filesSel.value = 'mine')}>
-        <span class="nav-icon">
-          <Icons.Folder />
-        </span>
-        <span class="conv-body">
-          <span class="conv-name">{texts.files.myFiles}</span>
-          <span class="conv-preview">{texts.files.justForMe}</span>
-        </span>
-      </button>
-      <button type="button" class={`conv ${sel === 'passwords' ? 'active' : ''}`} onClick={() => (filesSel.value = 'passwords')}>
-        <span class="nav-icon">
-          <Icons.Key />
-        </span>
-        <span class="conv-body">
-          <span class="conv-name">{texts.passwords.title}</span>
-          <span class="conv-preview">{texts.passwords.intro}</span>
-        </span>
-      </button>
-      <h2 class="section-title nav-title">{texts.files.withYourCircles}</h2>
-      {live.length === 0 && <p class="muted small nav-note">{texts.files.noCirclesYet}</p>}
-      {live.map((c) => (
-        <button key={c.id} type="button" class={`conv ${sel === c.id ? 'active' : ''}`} onClick={() => (filesSel.value = c.id)}>
-          <Avatar id={c.id} kind="circle" size={40} image={c.image} />
-          <span class="conv-body">
-            <span class="conv-name">{c.name}</span>
-            <span class="conv-preview">{texts.chat.members(c.members.length)}</span>
-          </span>
-        </button>
-      ))}
-    </div>
-  )
-}
-
-/** A storage as a page (right), with header. */
-export function FilesPage({ scope }: { scope: StoreScope }) {
-  if (scope === ABO) return <AboPreviewPage onBack={() => (filesSel.value = null)} />
-  const circle = scope === 'mine' ? undefined : circles.value.find((c) => c.id === scope)
-  const title = circle ? circle.name : texts.files.myFiles
+  const searching = filesQuery.value.trim() !== ''
   return (
     <section class="page">
       <header class="page-head">
         <button type="button" class="icon-btn back-btn" aria-label={texts.nav.back} onClick={() => (filesSel.value = null)}>
           <Icons.Back />
         </button>
-        <h1>{title}</h1>
+        <h1>{texts.files.myFiles}</h1>
       </header>
       <div class="page-body">
-        <StoreList scope={scope} intro={circle ? texts.files.circleIntro(circle.name) : texts.files.myFilesIntro} />
+        <StorageMeter />
+        <input type="search" class="store-search" placeholder={texts.files.searchAll} value={filesQuery.value} onInput={(e) => (filesQuery.value = e.currentTarget.value)} />
+        {searching ? <FilesSearch /> : <StoreList scope="mine" intro={texts.files.myFilesIntro} />}
       </div>
     </section>
   )
@@ -134,7 +85,7 @@ export function FilesPage({ scope }: { scope: StoreScope }) {
  * Hits of the search across all storages (ADR 0070 §7), grouped by place: first „Nur für mich“, then per circle. Every
  * entry stays in its storage; deleting asks with the text of that storage. Deliberately no mixed gallery.
  */
-export function FilesSearchPage() {
+function FilesSearch() {
   const live = circles.value.filter((c) => !c.removed && !isSupportCircle(c.id))
   const places: { scope: StoreScope; title: string }[] = [{ scope: 'mine', title: texts.files.justForMe }, ...live.map((c) => ({ scope: c.id, title: c.name }))]
   const lists = useSignal<Record<string, StoredFile[] | null>>({})
@@ -163,14 +114,7 @@ export function FilesSearchPage() {
     .filter((g) => g !== null)
 
   return (
-    <section class="page">
-      <header class="page-head">
-        <button type="button" class="icon-btn back-btn" aria-label={texts.nav.back} onClick={() => (filesQuery.value = '')}>
-          <Icons.Back />
-        </button>
-        <h1>{texts.files.searchAll}</h1>
-      </header>
-      <div class="page-body">
+      <>
         {loading.value ? (
           <p class="muted">
             <Spinner /> {texts.files.loading}
@@ -189,8 +133,7 @@ export function FilesSearchPage() {
             </div>
           ))
         )}
-      </div>
-    </section>
+      </>
   )
 }
 
@@ -492,15 +435,6 @@ function Bin({ scope, bin, onChanged }: { scope: StoreScope; bin: StoredFile[]; 
 const FILE_LIMIT = 20
 const PHOTO_LIMIT = 30
 
-/** „Mehr Speicher“: the subscription plans as a separate page in the section „Ablage“ (ADR 0076). */
-const ABO = '~abo'
-
-/** Open the subscription plans, e.g. from the hint at a limit in the chat. */
-export function openAboPlans() {
-  section.value = 'files'
-  filesSel.value = ABO
-}
-
 /** Online storage across all storages together (ADR 0029, 0079), only on top of the storages list; like the app's StorageMeter. */
 function StorageMeter() {
   const space = storage.value
@@ -514,9 +448,6 @@ function StorageMeter() {
           <h2>{texts.files.storageTitle}</h2>
           <p>{texts.files.storageUsed(formatSize(space.used), formatStorageSize(space.quota))}</p>
         </div>
-        <Button kind={state === 'ok' ? 'secondary' : 'primary'} onClick={() => (filesSel.value = ABO)}>
-          {texts.files.moreStorage}
-        </Button>
       </div>
       <div class="storage-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
         <span style={{ width: `${percent}%` }} />
@@ -525,205 +456,6 @@ function StorageMeter() {
         {state === 'full' ? texts.files.storageFull : state === 'nearlyFull' ? texts.files.storageNearlyFull : texts.files.storageAllStores}
       </p>
     </div>
-  )
-}
-
-/** „Mehr Speicher“ (ADR 0076): plans with expected prices from the website and per plan „Interesse bekunden“. */
-function AboPreviewPage({ onBack }: { onBack: () => void }) {
-  const [preview, setPreview] = useState<AboPreview | null | 'loading'>('loading')
-  // Monthly as default and large; yearly small below it.
-  const [yearly, setYearly] = useState(false)
-  async function load() {
-    setPreview('loading')
-    setPreview(await loadAbo())
-  }
-  useEffect(() => {
-    void load()
-  }, [])
-  const german = texts.dateLocale.startsWith('de')
-  const p = preview
-  return (
-    <section class="page">
-      <header class="page-head">
-        <button type="button" class="icon-btn back-btn" aria-label={texts.nav.back} onClick={onBack}>
-          <Icons.Back />
-        </button>
-        <h1>{texts.files.moreStorage}</h1>
-      </header>
-      <div class="page-body abo">
-        {p === 'loading' ? (
-          <p class="muted">
-            <Spinner /> {texts.files.aboLoading}
-          </p>
-        ) : p === null ? (
-          <div class="card-pad card">
-            <p class="muted">{texts.files.aboOffline}</p>
-            <Button kind="secondary" onClick={() => void load()}>
-              {texts.files.retry}
-            </Button>
-          </div>
-        ) : (
-          <>
-            <p>{texts.files.aboIntro(p.trialMonths)}</p>
-            <div class="view-switch" role="group">
-              <button type="button" class={!yearly ? 'active' : ''} aria-pressed={!yearly} onClick={() => setYearly(false)}>
-                {texts.files.aboMonthly}
-              </button>
-              <button type="button" class={yearly ? 'active' : ''} aria-pressed={yearly} onClick={() => setYearly(true)}>
-                {texts.files.aboYearly}
-              </button>
-            </div>
-            {planCompare(p, german) ? (
-              <AboCompareView p={p} compare={planCompare(p, german)!} yearly={yearly} german={german} />
-            ) : (
-              // Older previews without a table: the free plan first, so that every plan can be read against it.
-              <div class="abo-plans">
-                {freePlan(p) && (
-                  <article class="card card-pad abo-plan free">
-                    <div class="abo-plan-head">
-                      <h2>{planName(freePlan(p)!, german)}</h2>
-                      <span class="muted small">{texts.files.aboFreeNow}</span>
-                    </div>
-                    <PlanFeatures plan={freePlan(p)!} german={german} />
-                  </article>
-                )}
-                {paidPlans(p).map((plan) => (
-                  <AboPlanCard key={plan.id} p={p} plan={plan} yearly={yearly} german={german} features />
-                ))}
-              </div>
-            )}
-            <p class="muted">{texts.files.aboNetwork}</p>
-            <p class="muted small">
-              {texts.files.aboPreviewNote} {texts.files.aboInterestNote}
-            </p>
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
-
-/**
- * One table for all plans, the free plan the person has now first. Values that differ from the free plan are bold.
- * A paid plan is chosen with the radio buttons in the head (or by clicking its column); its price details and the one
- * button stand below.
- */
-function AboCompareView({ p, compare, yearly, german }: { p: AboPreview; compare: AboCompare; yearly: boolean; german: boolean }) {
-  const free = freePlan(p)
-  const paid = paidPlans(p)
-  const plans = [...(free ? [free] : []), ...paid]
-  const [selectedId, setSelectedId] = useState((paid.find((x) => x.recommended) ?? paid[0])?.id)
-  const selected = paid.find((x) => x.id === selectedId)
-  const col = (plan: AboPlan) => `abo-col${plan.id === selectedId ? ' selected' : ''}${plan === free ? ' free' : ''}`
-  const choose = (plan: AboPlan) => plan !== free && setSelectedId(plan.id)
-  return (
-    <>
-      <p class="muted">{texts.files.aboChooseHint}</p>
-      <div class="abo-compare-wrap">
-        <table class="abo-compare">
-          <caption>{texts.files.aboCompareCaption}</caption>
-          <thead>
-            <tr>
-              <td />
-              {plans.map((plan) => (
-                <th key={plan.id} scope="col" class={col(plan)}>
-                  {plan === free ? (
-                    <span class="abo-col-head">
-                      <b>{planName(plan, german)}</b>
-                      <small>{texts.files.aboYourPlan}</small>
-                    </span>
-                  ) : (
-                    <label class="abo-col-head">
-                      <input type="radio" name="abo-plan" checked={plan.id === selectedId} onChange={() => setSelectedId(plan.id)} />
-                      <b>{planName(plan, german)}</b>
-                      <small>{plan.recommended ? texts.files.aboRecommended : '\u00a0'}</small>
-                    </label>
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="abo-price-row">
-              <td />
-              {plans.map((plan) => (
-                <td key={plan.id} class={col(plan)} onClick={() => choose(plan)}>
-                  <b>{texts.files.euro(yearly ? plan.yearlyCents : plan.monthlyCents)}</b>
-                  <small>{yearly ? texts.files.aboYearShort : texts.files.aboMonthShort}</small>
-                </td>
-              ))}
-            </tr>
-            {compare.rows.map((row) => {
-              const base = free ? compareValue(row, free) : null
-              return (
-                <Fragment key={row.label}>
-                  {/* Narrow screens: the label as its own line above the values, so that all columns fit. */}
-                  <tr class="abo-label-row" aria-hidden="true">
-                    <td colSpan={plans.length + 1}>{row.label}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row">{row.label}</th>
-                    {plans.map((plan) => {
-                      const v = compareValue(row, plan)
-                      return (
-                        <td key={plan.id} class={col(plan)} onClick={() => choose(plan)}>
-                          {plan !== free && v !== base ? <b>{v}</b> : v}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                </Fragment>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-      {compare.note && <p>{compare.note}</p>}
-      {selected && (
-        <div class="abo-plans">
-          <AboPlanCard p={p} plan={selected} yearly={yearly} german={german} features={false} />
-        </div>
-      )}
-    </>
-  )
-}
-
-/** Price details of a paid plan and „Interesse bekunden“; with the text blocks only without a comparison table. */
-function AboPlanCard({ p, plan, yearly, german, features }: { p: AboPreview; plan: AboPlan; yearly: boolean; german: boolean; features: boolean }) {
-  const url = interestUrl(p, plan, yearly, german)
-  return (
-    <article class={`card card-pad abo-plan ${plan.recommended ? 'recommended' : ''}`}>
-      <div class="abo-plan-head">
-        <h2>{planName(plan, german)}</h2>
-        {plan.recommended && <span class="abo-badge">{texts.files.aboRecommended}</span>}
-      </div>
-      <p class="abo-price">
-        {yearly ? texts.files.aboPerYear(texts.files.euro(plan.yearlyCents)) : texts.files.aboPerMonth(texts.files.euro(plan.monthlyCents))}
-      </p>
-      <p class="muted small">
-        {yearly
-          ? texts.files.aboYearlyPerMonth(texts.files.euro(yearlyPerMonth(plan)), texts.files.euro(plan.monthlyCents))
-          : texts.files.aboOrYearly(texts.files.euro(plan.yearlyCents))}
-      </p>
-      {/* Whoever commits for a year gets something out of it: the saving is shown alongside. */}
-      {yearlySaving(plan) > 0 && <p class="abo-badge">{texts.files.aboSaving(yearlySaving(plan))}</p>}
-      {features && <PlanFeatures plan={plan} german={german} />}
-      {url && (
-        <a class={`btn btn-${plan.recommended ? 'main' : 'secondary'}`} href={url} target="_blank" rel="noopener">
-          {texts.files.aboInterest(p.trialMonths)}
-        </a>
-      )}
-    </article>
-  )
-}
-
-function PlanFeatures({ plan, german }: { plan: AboPlan; german: boolean }) {
-  return (
-    <ul class="abo-features">
-      {planFeatures(plan, german).map((l) => (
-        <li key={l}>{l}</li>
-      ))}
-    </ul>
   )
 }
 

@@ -49,11 +49,10 @@ export async function createLock(pv: Uint8Array, userName: string): Promise<Lock
     return errorOf(e)
   }
   if (!cred) return 'cancelled'
-  const ext = cred.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: BufferSource } } }
-  if (ext.prf?.enabled === false) return 'unsupported'
+  const after = prfAfterCreate((cred as { getClientExtensionResults?: () => unknown }).getClientExtensionResults?.())
+  if (after === 'unsupported') return 'unsupported'
   const credId = new Uint8Array(cred.rawId)
-  // Some browsers deliver the result already on creation, others only on the first sign-in.
-  let secret: Uint8Array | null = ext.prf?.results?.first ? new Uint8Array(ext.prf.results.first as ArrayBuffer) : null
+  let secret: Uint8Array | null = after === 'ask' ? null : after
   if (!secret) {
     const r = await prfSecret(credId, salt)
     if (typeof r === 'string') return r
@@ -66,6 +65,18 @@ export async function createLock(pv: Uint8Array, userName: string): Promise<Lock
   local.set(SALT, b64u(salt))
   local.set(WRAPPED, b64u(concat(nonce, ct)))
   return null
+}
+
+/**
+ * What a new passkey says about PRF: the secret itself, 'ask' (it can, the secret comes with the first sign-in; some
+ * browsers do that), or 'unsupported'. A passkey that says nothing about PRF cannot do it: password managers in the
+ * browser take over the passkey and leave the extension out. Asking it once more would only show a second dialog.
+ */
+export function prfAfterCreate(results: unknown): Uint8Array | 'ask' | 'unsupported' {
+  const prf = (results as { prf?: { enabled?: boolean; results?: { first?: BufferSource } } } | null | undefined)?.prf
+  const first = prf?.results?.first
+  if (first) return first instanceof ArrayBuffer ? new Uint8Array(first) : new Uint8Array(first.buffer, first.byteOffset, first.byteLength)
+  return prf?.enabled === true ? 'ask' : 'unsupported'
 }
 
 /** Unlock with the computer lock; returns `pv`. */

@@ -190,3 +190,11 @@ export const Radio = (p: Props) => (
     <path d="M9 8V3M10 13h4M10 17h4" />
   </Icon>
 )
+
+/** Column on the right: details of the open conversation. */
+export const Details = (p: Props) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M15 4v16" />
+  </Icon>
+)

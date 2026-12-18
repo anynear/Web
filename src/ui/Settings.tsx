@@ -29,8 +29,6 @@ import { installPrompt } from './install'
 import { pane, settingsAnchor, supportKind } from './nav'
 import { setUsageStats, usageStatsLast, usageStatsOn, usageStatsTestMode } from '../core/usageStats'
 import { CrashReportsRow } from './CrashReport'
-import { SosContactsSection, WhoSeesMeRow } from './Place'
-import { SosHelpersSection } from './Requests'
 import { SosSwitchOff } from './Sos'
 
 export function Settings() {
@@ -128,12 +126,7 @@ export function Settings() {
 
         {isSupportIdentity.value && <PublicContact />}
 
-        <Section id="location" title={texts.settings.location}>
-          <WhoSeesMeRow />
-        </Section>
-        <SosHelpersSection />
         <SosSwitchOff />
-        <SosContactsSection />
 
         <Section id="devices" title={texts.settings.devices} footer={texts.settings.devicesText}>
           {ownDevices.value.map((d) => (
@@ -274,13 +267,12 @@ export function Settings() {
         </Section>
         <Section id="about" title={texts.settings.about}>
           <Row icon={<Icons.Circle />} title="anynear" text={texts.settings.version(__APP_VERSION__, __APP_BUILD__)} />
-          {/* License as in the app (LICENSE, TRADEMARKS.md), with the required source of the region data (NOTICE). */}
+          {/* License as in the app (LICENSE, TRADEMARKS.md). */}
           <details class="card-pad more">
             <summary>
               {texts.settings.license} · {texts.settings.licenseShort}
             </summary>
             <p class="small">{texts.settings.licenseText}</p>
-            <p class="muted small">{texts.alerts.regionSource}</p>
           </details>
         </Section>
 

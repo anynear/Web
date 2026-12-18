@@ -1,5 +1,5 @@
-// Section „Meldungen“ as in the app (AlertsScreen.kt, ADR 0062 §9): top left what is active right now, below it the
-// channels and the official warnings; on the right a channel with history, settings of this browser and, for the owner,
+// Alerts (ADR 0062 §9): what is active right now on top of the sidebar, the channels in its section „Kanäle“; official
+// warnings and signs of life are in the app only (ADR 0131). In the middle a channel with history, settings of this browser and, for the owner,
 // sending, sharing and addresses for devices. Alarms arrive in the browser only as a normal notification (§6).
 import { useSignal } from '@preact/signals'
 import { useEffect, useState } from 'preact/hooks'
@@ -15,62 +15,44 @@ import {
   channels,
   createChannel,
   createIngress,
-  curatedChannel,
-  enableOfficial,
   endAlert,
   inspectChannelLink,
   joinChannel,
   leaveChannel,
-  locate,
-  locating,
-  locationPermission,
   notifyOfChannel,
   now,
-  officialAvailable,
   openRequest,
   pendingLink,
   priorityLabel,
-  region,
   removeSubscriber,
   resetChannelLink,
   revokeIngress,
-  rows,
   sendAlert,
   setNotify,
   setOpenChannel,
   unackAlert,
 } from '../core/channels'
 import { mimeOf } from '../core/media'
-import { regionView } from '../core/regions'
 import { pushState } from '../core/session'
 import { Button, CopyLink, Dialog, Qr, Row, Section, Spinner } from './components'
 import { ActionTile } from './Details'
-import { LifeSignsSection, StartDialog } from './LifeSigns'
-import { formatDateTime, formatListTime, formatShortDate, splitLinks } from './format'
+import { formatDateTime, formatShortDate, splitLinks } from './format'
 import * as Icons from './icons'
-import { alertSel, dialog, section } from './nav'
+import { alertSel, dialog } from './nav'
+import { goChannel } from './go'
 import { openViewer, type ViewerItem } from './Viewer'
 
-function openChannel(id: string) {
-  section.value = 'alerts'
-  alertSel.value = id
-}
+const openChannel = goChannel
 
-/** Left list in the section „Meldungen“. */
-export function AlertsNav() {
-  const sel = alertSel.value
-  const list = rows.value.filter((r) => !r.channel.curated)
-  const curated = curatedChannel.value
-  const curatedRow = curated ? rows.value.find((r) => r.channel.id === curated.id) : undefined
-  const [busy, setBusy] = useState(false)
+/** What is active right now, on top of the sidebar: alarms and warnings with „Gesehen“ and, for the owner, the all-clear. */
+export function ActiveAlerts() {
   const [ending, setEnding] = useState<Alert | null>(null)
   const [showAcked, setShowAcked] = useState(false)
   const replaced = replacedIds(alerts.value)
-  const regionKnown = regionView(region.value, locationPermission.value, locating.value) === 'region'
+  if (active.value.length === 0 && ackedActive.value.length === 0) return null
   return (
     <>
-      <div class="files-nav">
-        <LifeSignsSection />
+      <div class="side-alerts">
         {active.value.length > 0 && (
           <>
             <h2 class="section-title nav-title">{texts.alerts.activeSection}</h2>
@@ -117,73 +99,9 @@ export function AlertsNav() {
             )}
           </div>
         )}
-        <h2 class="section-title nav-title">{texts.alerts.channelsSection}</h2>
-        {list.length === 0 ? (
-          <div class="nav-note">
-            <p class="muted small">
-              <strong>{texts.alerts.emptyTitle}.</strong> {texts.alerts.emptyText}
-            </p>
-          </div>
-        ) : (
-          list.map((r) => <ChannelButton key={r.channel.id} row={r} active={sel === r.channel.id} />)
-        )}
-        {officialAvailable.value && (
-          <>
-            <h2 class="section-title nav-title">{texts.alerts.officialSection}</h2>
-            {curated && curatedRow ? (
-              <>
-                <ChannelButton row={curatedRow} active={sel === curated.id} />
-                {!regionKnown && <RegionInfo nav />}
-              </>
-            ) : (
-              <div class="nav-note official-off">
-                <p>
-                  <strong>{texts.alerts.officialTitle}</strong>
-                </p>
-                <p class="muted small">{texts.alerts.officialSubtitle}</p>
-                <Button
-                  kind="secondary"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true)
-                    await enableOfficial().catch(() => 'invalid')
-                    setBusy(false)
-                  }}
-                >
-                  {texts.alerts.officialTurnOn}
-                </Button>
-              </div>
-            )}
-            <p class="muted small nav-note">
-              {curated && regionKnown && region.value ? `${texts.alerts.regionFooter(region.value.name)} ` : ''}
-              {texts.alerts.officialFooter}
-            </p>
-          </>
-        )}
       </div>
       {ending && <EndAlertDialog alert={ending} onClose={() => setEnding(null)} />}
     </>
-  )
-}
-
-/** A row as in the conversation list: name, last alert, time, number of unread important ones. */
-function ChannelButton({ row, active: isActive }: { row: (typeof rows.value)[number]; active: boolean }) {
-  const { channel, last, unread } = row
-  const preview = last ? `${priorityLabel(last.prio, channel.curated, last.ended)} · ${last.title ?? last.text}` : texts.alerts.noAlertYet
-  return (
-    <button type="button" class={`conv ${isActive ? 'active' : ''}`} aria-current={isActive ? 'true' : undefined} onClick={() => openChannel(channel.id)}>
-      <span class="nav-icon">{channel.curated ? <Icons.Warning /> : <Icons.Bell />}</span>
-      <span class="conv-body">
-        <span class="conv-top">
-          <span class="conv-name">{channel.name}</span>
-          {last && <span class={`conv-time ${unread ? 'fresh' : ''}`}>{formatListTime(last.ts, now.value)}</span>}
-        </span>
-        <span class="conv-bottom">
-          <span class="conv-preview">{preview}</span>
-          {unread > 0 && <span class="badge">{unread > 99 ? '99+' : unread}</span>}
-        </span>
-      </span>
-    </button>
   )
 }
 
@@ -389,7 +307,7 @@ export function ChannelPage({ id }: { id: string }) {
     if (!channel) alertSel.value = null
   }, [!channel])
   if (!channel) return null
-  const subtitle = channel.curated ? (region.value ? texts.alerts.kindOfficialIn(region.value.name) : texts.alerts.kindOfficial) : channel.owner ? texts.alerts.kindOwn : texts.alerts.kindSubscribed
+  const subtitle = channel.owner ? texts.alerts.kindOwn : texts.alerts.kindSubscribed
   if (details) {
     return (
       <section class="page">
@@ -404,11 +322,6 @@ export function ChannelPage({ id }: { id: string }) {
         </header>
         <div class="page-body">
           <BrowserSettings channel={channel} />
-          {channel.curated && (
-            <Section>
-              <RegionInfo />
-            </Section>
-          )}
           {channel.owner && !channel.curated && <Subscribers channel={channel} />}
           {channel.owner && <Advanced channel={channel} />}
           <Section>
@@ -461,62 +374,6 @@ export function ChannelPage({ id }: { id: string }) {
       {sharing && <ShareDialog channel={channel} onClose={() => setSharing(false)} />}
       {ending && <EndAlertDialog alert={ending} onClose={() => setEnding(null)} />}
     </section>
-  )
-}
-
-/**
- * District for official warnings as in the app: quietly the name, with „Mehr dazu“. Without a district a short sentence
- * why, and a button; until then the web app shows no official warning and reports none. [nav]: in the left list.
- */
-function RegionInfo({ nav = false }: { nav?: boolean }) {
-  const view = regionView(region.value, locationPermission.value, locating.value)
-  const current = region.value
-  const more = (
-    <details class={nav ? 'more nav-note' : 'card-pad more'}>
-      <summary>{texts.alerts.moreInfo}</summary>
-      <div class="region-more">
-        <p class="small">{texts.alerts.regionInfo}</p>
-        <p class="muted small">{texts.alerts.regionSource}</p>
-      </div>
-    </details>
-  )
-  let body
-  // On the channel page the district is already in the header: here only problems and „Mehr dazu“.
-  if (view === 'region' && !nav) body = null
-  else if (view === 'region' || view === 'searching') {
-    const title = current && view === 'region' ? current.name : texts.alerts.regionLocating
-    const text = view === 'region' ? texts.alerts.regionSubtitle : undefined
-    body = nav ? (
-      <div class="conv region">
-        <span class="nav-icon">
-          <Icons.Map />
-        </span>
-        <span class="conv-body">
-          <span class="conv-name">{title}</span>
-          {text && <span class="conv-preview">{text}</span>}
-        </span>
-      </div>
-    ) : (
-      <Row icon={<Icons.Map />} title={title} text={text} />
-    )
-  } else {
-    const message =
-      view === 'abroad' ? texts.alerts.regionAbroad : view === 'failed' ? texts.alerts.regionFailed : texts.alerts.regionNeedsLocation
-    body = (
-      <div class={nav ? 'nav-note official-off' : 'card-pad official-off'}>
-        <p class="small">{message}</p>
-        {view === 'blocked' && <p class="muted small">{texts.alerts.regionBlocked}</p>}
-        <Button kind="secondary" onClick={() => void locate()}>
-          {view === 'failed' || view === 'abroad' ? texts.alerts.retry : texts.alerts.allowLocation}
-        </Button>
-      </div>
-    )
-  }
-  return (
-    <>
-      {body}
-      {more}
-    </>
   )
 }
 
@@ -677,7 +534,6 @@ export function AlertsDialogs() {
   }
   if (dialog.value === 'createChannel') return <CreateChannelDialog close={close} />
   if (dialog.value === 'joinChannel') return <JoinChannelDialog close={close} />
-  if (dialog.value === 'startLifeSign') return <StartDialog onClose={close} />
   return null
 }
 
@@ -743,7 +599,7 @@ function JoinChannelDialog({ close, initial = '' }: { close: () => void; initial
             const ok = r === 'joined' || r === 'already'
             result.value = {
               ok,
-              text: r === 'joined' ? texts.alerts.joined(name) : r === 'already' ? texts.alerts.alreadyJoined(name) : r === 'foreign' ? texts.alerts.linkForeignNetwork : texts.alerts.linkBroken,
+              text: r === 'joined' ? texts.alerts.joined(name) : r === 'already' ? texts.alerts.alreadyJoined(name) : r === 'foreign' ? texts.alerts.linkForeignNetwork : r === 'official' ? texts.alerts.officialInApp : texts.alerts.linkBroken,
             }
             if (ok && invite) {
               openChannel(invite.channelId)
@@ -757,7 +613,7 @@ function JoinChannelDialog({ close, initial = '' }: { close: () => void; initial
         }}
       >
         {invite ? (
-          <p>{invite.curated ? texts.alerts.joinOfficialText : invite.seenByOwner ? texts.alerts.joinSeenText : texts.alerts.joinText}</p>
+          <p>{invite.curated ? texts.alerts.officialInApp : invite.seenByOwner ? texts.alerts.joinSeenText : texts.alerts.joinText}</p>
         ) : (
           <label class="field">
             <span>{texts.alerts.joinLabel}</span>
@@ -780,7 +636,7 @@ function JoinChannelDialog({ close, initial = '' }: { close: () => void; initial
           <Button kind="quiet" onClick={close}>
             {invite ? texts.alerts.dontJoin : texts.common.cancel}
           </Button>
-          <Button kind="main" type="submit" disabled={!invite || !!known || busy.value || !!result.value?.ok}>
+          <Button kind="main" type="submit" disabled={!invite || invite.curated || !!known || busy.value || !!result.value?.ok}>
             {texts.alerts.join}
           </Button>
         </div>

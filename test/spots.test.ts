@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { Msg } from '../src/core/messages'
 import { SPOT, answerTo, answersQuestion, newestShare, spotLine } from '../src/core/spots'
 import { SOS_CARD, sosCards, sosHelpers, takeHelpers } from '../src/core/sos'
-import { urgent } from '../src/core/lifesigns'
 import { texts } from '../src/i18n'
 import { de } from '../src/i18n/de'
 import { en } from '../src/i18n/en'
@@ -71,12 +70,5 @@ describe('SOS-Kontakte (ADR 0121 §25)', () => {
     expect(en.sos.card(SOS_CARD.WE_YES, 'Anna')).toBe("You're now Anna's SOS contact")
     expect(de.place.sharingAccept).toBe('Annehmen')
     expect(en.people.requestsPage).toBe('Requests')
-  })
-
-  it('ein ausgebliebenes Lebenszeichen drängt nur bei Zusage und „Laut“', () => {
-    const agreed = (p: string) => p === 'anna'
-    expect(urgent('anna', 'loud', agreed)).toBe(true)
-    expect(urgent('ben', 'loud', agreed)).toBe(false)
-    expect(urgent('anna', 'normal', agreed)).toBe(false)
   })
 })

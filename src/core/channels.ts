@@ -1,17 +1,16 @@
 // Alerts and channels (ADR 0062) from the core: state as signals, actions, browser notifications. What applies only
-// in this browser (district for official warnings, read up to, notifications per channel) lives in localStorage.
-import { batch, computed, effect, signal } from '@preact/signals'
+// in this browser (read up to, notifications per channel) lives in localStorage.
+// Curated channels (official warnings) belong to the app (ADR 0131): the web app neither lists nor reports them.
+import { batch, computed, signal } from '@preact/signals'
 import { AlertStatus, type AlertItem, type ChannelState, type AnmpCoreWeb } from 'anmp-core'
 import { texts } from '../i18n'
 import {
   type Alert,
   type Channel,
   INFO,
-  OFFICIAL_ALERTS_LINK,
   activeAlerts,
   alertNotice,
   channelRows,
-  inRegion,
   notifiedKey,
   notifyOf,
   priorityOf,
@@ -21,7 +20,6 @@ import {
   visibleAlerts,
 } from './alerts'
 import { type Acks, SETTING_KEY, ack, decodeAcks, encodeAcks, isAcked, pruneAcks, takeRemoteAcks, unack } from './alertAcks'
-import { type AlertRegion, type Locating, loadRegionTable } from './regions'
 import { local } from './storage'
 
 /** A browser notification; [tag] replaces an earlier one with the same tag. */
@@ -33,18 +31,12 @@ let foreground: () => boolean = () => true
 /** Raw data of the core per `channel/alert`, for loading the attachments. */
 const items = new Map<string, AlertItem>()
 
+/** Own and subscribed channels; curated ones (official warnings) are left out (ADR 0131). */
 export const channels = signal<Channel[]>([])
-/** All alerts of the core (30 days), newest first, still without area filter. */
+/** IDs of the curated channels, to drop their alerts. */
+const curatedIds = signal<Set<string>>(new Set())
+/** All alerts of the core (30 days), newest first. */
 const allAlerts = signal<Alert[]>([])
-/**
- * District for official warnings from the approximate location; `null`: not known yet, then the web app shows and
- * reports none. Only the district is stored, never the location.
- */
-export const region = signal<AlertRegion | null>(readJson<AlertRegion | null>('alerts.region', null))
-/** Search for the district, for the hint under „Amtliche Warnungen“. */
-export const locating = signal<Locating>('idle')
-/** May the page read the location? `unknown`: the browser does not say beforehand (without Permissions API). */
-export const locationPermission = signal<PermissionState | 'unknown'>('unknown')
 /** Per channel, up to when it was read (ms). */
 export const seen = signal<Record<string, number>>(readJson('alerts.seen', {}))
 /** Per channel, whether alerts show a notification; if a channel is missing, they are on. */
@@ -56,8 +48,8 @@ export const pendingLink = signal<string | null>(null)
 /** Channel that the UI should open, e.g. after a click on a notification. */
 export const openRequest = signal<string | null>(null)
 
-/** Alerts that count here (official ones only in the own district), newest first. */
-export const alerts = computed(() => visibleAlerts(allAlerts.value, channels.value, region.value?.kreis ?? null))
+/** Alerts that count here (none of curated channels), newest first. */
+export const alerts = computed(() => visibleAlerts(allAlerts.value, curatedIds.value))
 /** Everything that is active right now, including acknowledged ones. */
 const allActive = computed(() => activeAlerts(alerts.value, now.value))
 /** Acknowledged alerts of the person („Gesehen“), format as in the app (`alerts_acked`, ADR 0050). */
@@ -69,10 +61,6 @@ export const ackedActive = computed(() => allActive.value.filter((a) => isAcked(
 export const rows = computed(() => channelRows(channels.value, alerts.value, seen.value))
 /** Number at „Meldungen“ and on the icon: only channels in the list count, an alert of a left channel cannot be read away. */
 export const unread = computed(() => unreadCount(alerts.value, seen.value, channels.value))
-export const curatedChannel = computed(() => channels.value.find((c) => c.curated) ?? null)
-/** Official warnings only if the web app knows the channel (implementation plan §5). */
-export const officialAvailable = computed(() => !!OFFICIAL_ALERTS_LINK || !!curatedChannel.value)
-
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = local.get(key)
@@ -102,20 +90,13 @@ export function startChannels(c: AnmpCoreWeb, notify: Notifier, isForeground: ()
   core = c
   notifier = notify
   foreground = isForeground
-  // Federal states chosen by hand earlier no longer apply, the district now comes from the location.
+  // Official warnings left the web app (ADR 0131): what it kept about the district goes.
   local.set('alerts.area', null)
+  local.set('alerts.region', null)
   c.onAlerts(() => refreshChannels())
   refreshChannels()
   void readAcks(c)
   setInterval(() => (now.value = Date.now()), 30_000)
-  void watchLocationPermission()
-  // Official warnings on and location already allowed (also just now): determine the district without asking.
-  let wasOn = false
-  effect(() => {
-    const on = !!curatedChannel.value && locationPermission.value === 'granted'
-    if (on && !wasOn) void locate()
-    wasOn = on
-  })
 }
 
 function channelOf(s: ChannelState): Channel {
@@ -153,7 +134,8 @@ function alertOf(a: AlertItem): Alert {
 
 function refreshChannels() {
   if (!core) return
-  const list = core.channels().map(channelOf)
+  const every = core.channels().map(channelOf)
+  const list = every.filter((c) => !c.curated)
   items.clear()
   const all = core.alerts().map((a) => {
     items.set(`${a.channelId}/${a.id}`, a)
@@ -161,6 +143,7 @@ function refreshChannels() {
   })
   batch(() => {
     channels.value = list
+    curatedIds.value = new Set(every.filter((c) => c.curated).map((c) => c.id))
     allAlerts.value = all
     now.value = Date.now()
   })
@@ -182,8 +165,7 @@ export function onAlert(item: AlertItem) {
  */
 function notifyAlert(a: Alert) {
   const channel = channels.value.find((c) => c.id === a.channelId) ?? (core ? core.channels().map(channelOf).find((c) => c.id === a.channelId) : undefined)
-  if (!channel || !notifier) return
-  if (channel.curated && !inRegion(a, region.value?.kreis ?? null)) return
+  if (!channel || channel.curated || !notifier) return
   // When subscribing, the alerts of the last 30 days arrive; those are not new.
   if (a.ts < channel.joinedAt - 60_000) return
   const notice = alertNotice(a, notifyOf(notifySettings.value, channel.id))
@@ -333,67 +315,6 @@ export function onSettings(settings: ReadonlyMap<string, Uint8Array>) {
   if (seenRaw) takeSyncedSeen(new TextDecoder().decode(seenRaw))
 }
 
-// --- District for official warnings -------------------------------------------------------------------------
-
-async function watchLocationPermission() {
-  try {
-    const status = await navigator.permissions.query({ name: 'geolocation' })
-    locationPermission.value = status.state
-    status.addEventListener('change', () => (locationPermission.value = status.state))
-  } catch {
-    // Without Permissions API: only the button „Standort erlauben“ shows whether it works.
-  }
-}
-
-/** Page visible again: determine the district anew if official warnings are on and the location is allowed. */
-export function refreshRegion() {
-  if (curatedChannel.peek() && locationPermission.peek() === 'granted') void locate()
-}
-
-function setRegion(value: AlertRegion | null) {
-  region.value = value
-  if (value) writeJson('alerts.region', value)
-  else local.set('alerts.region', null)
-}
-
-/** Approximate position of the browser (also for the radio area, ADR 0054 §1b); asks only if not yet decided. */
-export function currentPosition(): Promise<GeolocationPosition> {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('geolocation'))
-    navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: false, maximumAge: 10 * 60_000, timeout: 20_000 })
-  })
-}
-
-let locatingNow = false
-
-/**
- * Approximate location → district, everything in the browser; the location itself is not stored. Asks for the location
- * if the browser does not know yet: only after a click (switching on, „Standort erlauben“), never on load.
- */
-export async function locate() {
-  if (locatingNow) return
-  locatingNow = true
-  locating.value = 'busy'
-  try {
-    const pos = await currentPosition()
-    const found = (await loadRegionTable()).nearest(pos.coords.latitude, pos.coords.longitude)
-    // Outside Germany: no official warnings instead of those of a distant district.
-    locating.value = found ? 'idle' : 'abroad'
-    const known = region.peek()
-    if (found?.kreis !== known?.kreis || found?.name !== known?.name) setRegion(found)
-  } catch (e) {
-    // Denied (code 1): the known district stays, the hint says where to allow it.
-    if ((e as { code?: number })?.code === 1) {
-      locationPermission.value = 'denied'
-      locating.value = 'idle'
-    } else {
-      locating.value = 'failed'
-    }
-  } finally {
-    locatingNow = false
-  }
-}
-
 // --- Actions ----------------------------------------------------------------------------------------------
 
 export async function createChannel(name: string): Promise<Channel> {
@@ -409,20 +330,14 @@ export function inspectChannelLink(link: string): { name: string; curated: boole
 }
 
 /**
- * `joined`, `already`, `foreign` or `invalid`. If this adds official warnings (button or link), the
- * browser asks for the approximate location now, not already on load.
+ * `joined`, `already`, `foreign` or `invalid`; `official` for a curated channel, which only the app subscribes to
+ * (ADR 0131).
  */
 export async function joinChannel(link: string): Promise<string> {
-  const curated = !!core!.parseChannelLink(link.trim())?.curated
+  if (core!.parseChannelLink(link.trim())?.curated) return 'official'
   const r = await core!.joinChannel(link.trim())
   refreshChannels()
-  if (r === 'joined' && curated) void locate()
   return r
-}
-
-/** Switch on official warnings: subscribe to the curated channel from the configuration and determine the district. */
-export function enableOfficial(): Promise<string> {
-  return joinChannel(OFFICIAL_ALERTS_LINK)
 }
 
 export function channelLink(channelId: string): string | null {
@@ -430,13 +345,7 @@ export function channelLink(channelId: string): string | null {
 }
 
 export async function leaveChannel(channelId: string) {
-  const curated = !!channels.value.find((c) => c.id === channelId)?.curated
   await core!.leaveChannel(channelId)
-  // Without official warnings no district is needed any more either.
-  if (curated) {
-    setRegion(null)
-    locating.value = 'idle'
-  }
   const { [channelId]: _s, ...restSeen } = seen.value
   updateSeen(restSeen)
   const { [channelId]: _n, ...restNotify } = notifySettings.value

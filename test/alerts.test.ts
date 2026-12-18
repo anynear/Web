@@ -10,7 +10,6 @@ import {
   canEnd,
   channelLinkFromUrl,
   channelRows,
-  inRegion,
   looksLikeChannelLink,
   notifiedKey,
   notifyOf,
@@ -103,29 +102,11 @@ describe('Entwarnen', () => {
   })
 })
 
-describe('Kreis für amtliche Warnungen', () => {
-  it('Präfixe passen in beide Richtungen, ohne Gebiet überall', () => {
-    // Frankfurt am Main: warnings for all of Hesse and for the district match, neighbour district and Bavaria do not.
-    expect(inRegion(alert({ area: ['06'] }), '06412')).toBe(true)
-    expect(inRegion(alert({ area: ['06412'] }), '06412')).toBe(true)
-    expect(inRegion(alert({ area: ['09', '06412'] }), '06412')).toBe(true)
-    expect(inRegion(alert({ area: ['06433'] }), '06412')).toBe(false)
-    expect(inRegion(alert({ area: ['09162'] }), '06412')).toBe(false)
-    expect(inRegion(alert(), '06412')).toBe(true)
-  })
-
-  it('ohne Kreis zählt keine amtliche Meldung', () => {
-    expect(inRegion(alert({ area: ['06'] }), null)).toBe(false)
-    expect(inRegion(alert(), null)).toBe(false)
-    const channels = [channel(), channel({ id: 'nina', curated: true, owner: false })]
-    const list = [alert({ id: 'own', area: ['09'] }), alert({ id: 'hesse', channelId: 'nina', area: ['06'] }), alert({ id: 'everywhere', channelId: 'nina' })]
-    expect(visibleAlerts(list, channels, null).map((a) => a.id)).toEqual(['own'])
-  })
-
-  it('filtert nur kuratierte Kanäle', () => {
-    const channels = [channel(), channel({ id: 'nina', curated: true, owner: false })]
-    const list = [alert({ id: 'own', area: ['09'] }), alert({ id: 'bavaria', channelId: 'nina', area: ['09'] }), alert({ id: 'hesse', channelId: 'nina', area: ['06'] })]
-    expect(visibleAlerts(list, channels, '06412').map((a) => a.id)).toEqual(['own', 'hesse'])
+describe('Kuratierte Kanäle (ADR 0131)', () => {
+  it('zeigt keine Meldung eines kuratierten Kanals', () => {
+    const list = [alert({ id: 'own' }), alert({ id: 'hesse', channelId: 'nina', area: ['06'] }), alert({ id: 'everywhere', channelId: 'nina' })]
+    expect(visibleAlerts(list, new Set(['nina'])).map((a) => a.id)).toEqual(['own'])
+    expect(visibleAlerts(list, new Set()).length).toBe(3)
   })
 })
 

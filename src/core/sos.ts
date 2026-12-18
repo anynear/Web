@@ -4,7 +4,7 @@
 // (ADR 0123 §6): it waits in the list „Anfragen“ and as a card in the chat.
 import { signal } from "@preact/signals";
 import type { AnmpCoreWeb } from "anmp-core";
-import type { LifeSignPlace } from "./lifesigns";
+import type { MapPlace } from "./mapPlace";
 
 export interface SosAskView {
   person: string;
@@ -22,9 +22,6 @@ export const sosNoPrecise = signal<Set<string>>(new Set());
 
 /** Whom the own person asked, with their answer: 1 asked, 2 agreed, 3 refused (`SosContact` of the core). */
 export const sosContacts = signal<Map<string, number>>(new Map());
-
-/** The question the person tapped on, shown as a dialog; `null` for none. */
-export const sosAsking = signal<string | null>(null);
 
 /** The cards about SOS contacts in the chat (ADR 0123 §5), as `CARD_…` in the app. */
 export const SOS_CARD = {
@@ -289,15 +286,6 @@ function cardsBetween(
   }
 }
 
-/** Shows the question of [person], from a list of open questions. */
-export function askNow(person: string) {
-  sosAsking.value = person;
-}
-
-export function closeAsk() {
-  sosAsking.value = null;
-}
-
 /** Accept or decline [person], also later to take a yes back. `false` if it did not go out. */
 export async function answerSos(
   person: string,
@@ -306,7 +294,6 @@ export async function answerSos(
   const c = core;
   if (!c) return false;
   const ok = await c.answerSosAsk(person, agree).catch(() => false);
-  if (ok && sosAsking.value === person) closeAsk();
   refreshSos();
   return ok;
 }
@@ -333,7 +320,7 @@ export interface SosCallView {
   start: number;
   ended: boolean;
   /** The exact place of the call, when it was located (ms) and how accurate; `null` if it carried none. */
-  place: LifeSignPlace | null;
+  place: MapPlace | null;
   battery: number | null;
   caring: string[];
   /** The call came from a check-in nobody confirmed. */
@@ -394,4 +381,17 @@ export async function switchOffSos(): Promise<boolean> {
   if (sosCalls.peek().some((x) => x.own && !x.ended)) return false;
   await setSosHelpers({ circles: [], persons: [], except: [] });
   return true;
+}
+
+/** Whether [card] is what the newest SOS card in [conv] already says: the same step is not shown twice in a row. */
+export function repeatsLastCard(
+  list: readonly { conv: string; ts: number; sos?: number }[],
+  conv: string,
+  card: number,
+): boolean {
+  let newest: { ts: number; sos?: number } | null = null;
+  for (const m of list)
+    if (m.conv === conv && m.sos !== undefined && (!newest || m.ts >= newest.ts))
+      newest = m;
+  return newest?.sos === card;
 }
