@@ -35,7 +35,6 @@ import {
   onSettings,
   openRequest,
   pendingLink,
-  refreshRegion,
   sendAlertQuietly,
   startChannels,
   unread as alertsUnread,
@@ -108,11 +107,10 @@ import { LIMITS, shrinkImage, type Prepared } from './media'
 import { browserStorage, clearStorage, local } from './storage'
 import { notificationsOpen, offerGuide } from './guide'
 import { checkUsageStats, startUsageStats } from './usageStats'
-import { onAliveChanged, openLifeSign, startLifeSigns } from './lifesigns'
 import { pendingLogin } from './login'
-import { EMPTY as NO_SHARING, KEYS as SHARING_KEYS, Sharing, levelOfWire, takeSettings as takeSharing, wireOf, type Level, type SharingState } from './sharing'
+import { levelOfWire, type Level } from './sharing'
 import { SPOT, spotLineOf } from './spots'
-import { HELPERS_KEY, answerSos, endSos, onSosCard, refreshSos, refreshSosCalls, sosAgreed, sosContacts, startSos, takeHelpers } from './sos'
+import { HELPERS_KEY, answerSos, endSos, onSosCard, repeatsLastCard, refreshSos, refreshSosCalls, sosAgreed, sosContacts, startSos, takeHelpers } from './sos'
 import { loginLinkFromUrl } from './loginLink'
 
 export type Phase = 'loading' | 'unsupported' | 'pairing' | 'ready' | 'revoked'
@@ -154,7 +152,7 @@ const PAIRING_WAIT_S = 600
 export const MAX_TEXT_CHARS = 4096
 
 export const phase = signal<Phase>('loading')
-/** Guided steps after pairing (ADR 0073 §9): notifications and official warnings, once per browser. */
+/** Guided steps after pairing (ADR 0073 §9): notifications, once per browser. */
 export const guidePending = signal(local.get('guide') === 'pending')
 
 export function finishGuide() {
@@ -410,13 +408,8 @@ export async function boot() {
   core = c
   c.setHost({ sharedContent: (conversation: Conversation, hash: string) => sharedContent(conversation, hash) } as unknown as WebHost)
   startChannels(c, (title, body, tag, o) => void showNotification(title, body, tag, { channel: o.channel }, o), () => foreground.value)
-  // Check-ins (ADR 0083): tapping the notification opens „Meldungen“ with the big button.
-  startLifeSigns(c, (title, body, tag, requireInteraction) => void showNotification(title, body, tag, { channel: tag }, { requireInteraction }), {
-    nameOf: (person) => (person === me.value?.personId ? ownName.value : people.value.get(person)?.name ?? ''),
-    helpersOf: (circleId) => (circles.value.find((x) => x.id === circleId)?.members ?? []).map((p) => p.id).filter((id) => id !== me.value?.personId),
-    me: () => me.value?.personId ?? null,
-    isSupport: isSupportCircle,
-  })
+  // Signs of life are in the app only (ADR 0131): what this browser kept about them goes.
+  for (const key of ['lifesigns.shown', 'lifesigns.circle', 'lifesigns.single', 'lifesigns.loudness']) local.set(key, null)
   c.onEvent((e) => {
     try {
       onEvent(e)
@@ -434,11 +427,13 @@ export async function boot() {
   void c.setting(READ_UNTIL_SETTING).then(takeReadMarks).catch(() => {})
   void c.setting(CONTACT_NAMES_SETTING).then(takeContactNames).catch(() => {})
   startSos(c, local, (circleId) => (circles.value.find((x) => x.id === circleId)?.members ?? []).map((p) => p.id).filter((id) => id !== me.value?.personId))
-  void loadSharing(c).then(() => migrateSharings(c))
+  refreshSharings()
   void keepOwnHistory(c)
   const id = c.identity()
   me.value = { deviceId, personId: id?.personId ?? deviceId }
   ownName.value = local.get('name') ?? ''
+  // Before the overview shows: who support is, or its contact stands in the list for a moment after every reload.
+  await knowSupport()
   void loadSupportLink()
   refresh()
   void refreshRequests()
@@ -458,16 +453,38 @@ export async function boot() {
       syncProfile()
       markOpenRead()
       markOpenSeen()
-      refreshRegion()
       void checkUsageStats()
     }
   })
   window.addEventListener('focus', () => {
     focused.value = true
+    core?.wakeUp()
     markOpenRead()
     markOpenSeen()
   })
   window.addEventListener('blur', () => (focused.value = false))
+  keepFetching()
+}
+
+const WAKE_TICK = 15_000
+
+/**
+ * A messenger on the desk stays open and visible for days, so „visible again“ never comes. After the computer slept,
+ * the requests that wait for news at the relays are dead; the core notices by their time limit, but only after more
+ * than a minute. So fetching starts again at once when the clock jumped.
+ */
+function keepFetching() {
+  let last = Date.now()
+  setInterval(() => {
+    const now = Date.now()
+    if (wakeDue(last, now, WAKE_TICK)) core?.wakeUp()
+    last = now
+  }, WAKE_TICK)
+}
+
+/** Whether the timer came much later than planned: the computer slept or the page was frozen. */
+export function wakeDue(last: number, now: number, tick: number): boolean {
+  return now - last > tick * 3
 }
 
 let reloading = false
@@ -704,7 +721,6 @@ function onEvent(e: CoreEvent) {
   if (e instanceof CoreEvent.Message) return onMessage(e)
   // Older alerts of a new channel are history (core, ADR 0062): visible, but without notification.
   if (e instanceof CoreEvent.Alert) return e.history ? undefined : onAlert(e.item)
-  if (e instanceof CoreEvent.AliveChanged) return onAliveChanged()
   if (e instanceof CoreEvent.Reaction) return onReaction(e)
   if (e instanceof CoreEvent.Deleted) return onDeleted(e)
   if (e instanceof CoreEvent.Have) return void onHave(e.hash, e.ref)
@@ -737,7 +753,6 @@ function onEvent(e: CoreEvent) {
     if (marks) takeReadMarks(new TextDecoder().decode(marks))
     const names = settings.get(CONTACT_NAMES_SETTING)
     if (names) takeContactNames(new TextDecoder().decode(names))
-    takeSharingSettings(settings)
     const helpers = settings.get(HELPERS_KEY)
     if (helpers) takeHelpers(new TextDecoder().decode(helpers))
     refreshSos()
@@ -753,13 +768,16 @@ function onEvent(e: CoreEvent) {
   if (e instanceof CoreEvent.MemberLeft) return systemLine(e.circleId, texts.system.left(e.name || texts.system.someone))
   if (e instanceof CoreEvent.KeyChanged) return onKeyChanged(e)
   if (e instanceof CoreEvent.ContactRequestsChanged) return void refreshRequests()
-  if (e instanceof CoreEvent.SosAsked) return onSosAsked(e.person)
+  if (e instanceof CoreEvent.SosAsked) return refreshSos()
   if (e instanceof CoreEvent.SosContactsChanged) return refreshSos()
   if (e instanceof CoreEvent.SosChanged) return refreshSosCalls()
   if (e instanceof CoreEvent.SharingChanged) return refreshSharings()
   if (e instanceof CoreEvent.IntroAccepted) {
+    // One line per introduction, dated when the person answered; the core reports it once per device.
+    const id = `sys|intro|${e.introId}`
+    if (messages.value.some((m) => m.id === id)) return
     return void save([
-      { id: `sys|${newMid()}`, conv: directKey(e.toPerson), outgoing: false, text: texts.people.introAcceptedLine(personName(e.toPerson), e.name), ts: Date.now(), attachments: [], system: true },
+      { id, conv: directKey(e.toPerson), outgoing: false, text: texts.people.introAcceptedLine(personName(e.toPerson), e.name), ts: Number(e.timestampMillis) || Date.now(), attachments: [], system: true },
     ])
   }
   if ((e as unknown) === CoreEvent.Revoked) {
@@ -794,6 +812,9 @@ function systemLine(circleId: string, text: string) {
 // A step about SOS contacts as a card in the chat with the person (ADR 0123 §5); kept in this browser only.
 onSosCard((person, card) => {
   if (!people.value.has(person)) return
+  // While the messages of a new device are still coming (ADR 0107 §8), what the core learns is old: no card dated now.
+  // The same step twice in a row is the core reading an old message again, not a new step.
+  if (loadingMailbox.value || repeatsLastCard(messages.value, directKey(person), card)) return
   void save([{ id: `sos|${newMid()}`, conv: directKey(person), outgoing: false, text: texts.sos.card(card, personName(person)), ts: Date.now(), attachments: [], system: true, sos: card }])
 })
 
@@ -966,9 +987,16 @@ async function forget(conv: ConvKey) {
 // --- Actions of the UI ---------------------------------------------------------------------------------
 
 export function open(conv: ConvKey | null) {
+  if (conv !== openConv.value) newFrom.value = null
   openConv.value = conv
   markOpenRead()
 }
+
+/**
+ * Where „Neue Nachrichten“ stands in the open conversation: the first message that was unread when it was opened or
+ * when the page came back to the front. It stays until another conversation is opened.
+ */
+export const newFrom = signal<{ conv: ConvKey; id: string } | null>(null)
 
 /** "read" means: conversation open and page in the foreground, i.e. visible and focused (ADR 0019). */
 export function markOpenRead() {
@@ -978,6 +1006,7 @@ export function markOpenRead() {
   markReadUntil(conv)
   const unread = messages.value.filter((m) => m.conv === conv && m.unread)
   if (!unread.length) return
+  if (newFrom.peek()?.conv !== conv) newFrom.value = { conv, id: unread[0].id }
   const { kind, id } = parseKey(conv)
   const c = kind === 'circle' ? new Conversation.Circle(id) : new Conversation.Direct(id)
   for (const m of unread) if (m.fromDevice && m.mid) core.confirmRead(m.fromDevice, m.mid, c)
@@ -1282,7 +1311,13 @@ async function loadSupportLink(): Promise<void> {
       // Without internet the built-in link stays.
     }
   }
-  if (!supportLink) return
+  await knowSupport()
+}
+
+/** Works out the support identity from the link known so far (no request to a server). */
+async function knowSupport(): Promise<void> {
+  const c = core
+  if (!c || !supportLink) return
   const d = await c.contactDevice(supportLink).catch(() => null)
   if (d && d !== me.value?.deviceId && personOfDevice(d) !== me.value?.personId) supportDevice.value = d
 }
@@ -1719,16 +1754,8 @@ export function imageUrl(ref: ImageRef): Promise<string | null> {
   return p
 }
 
-// --- Who sees me, „Standort freigeben“ (ADR 0121 §27–§29) -------------------------------------------------
-
-/** The levels as the person set them, on every own device. */
-export const sharingState = signal<SharingState>(NO_SHARING)
-
-export const sharing = new Sharing(
-  { write: (name, value) => void core?.setSetting(name, value).catch(() => {}) },
-  local,
-  (next) => (sharingState.value = next),
-)
+// --- „Standort freigeben“ (ADR 0123) -----------------------------------------------------------------------------
+// Set up and answered in the app (ADR 0131). The web app reads the sharings only to end them when a contact is removed.
 
 /** „Standort freigeben“ (ADR 0123 §2), as the core keeps it from the cards in the chat: per person. */
 export interface SharingView {
@@ -1755,35 +1782,6 @@ export function refreshSharings() {
   } catch {
     // An older core without sharings: nothing to show.
   }
-}
-
-/** The level both agreed on with [personId], `null` for none. */
-export function sharedLevel(personId: string): Level | null {
-  return sharings.value.get(personId)?.level ?? null
-}
-
-/** What this browser kept itself before the core knew sharings (ADR 0123 §9): once, into the core. */
-async function migrateSharings(c: AnmpCoreWeb) {
-  await sharing.migrateMutual([...people.value.keys()], (id, level, asked) => c.adoptSharing(id, level ? wireOf(level) : 0, asked ? wireOf(asked) : 0))
-  refreshSharings()
-}
-
-async function loadSharing(c: AnmpCoreWeb) {
-  const values = new Map<string, string | null>()
-  for (const key of Object.values(SHARING_KEYS)) values.set(key, (await c.setting(key).catch(() => null)) ?? null)
-  sharing.state = takeSharing(sharing.state, values)
-  sharingState.value = sharing.state
-}
-
-function takeSharingSettings(settings: ReadonlyMap<string, Uint8Array>) {
-  const values = new Map<string, string | null>()
-  for (const key of Object.values(SHARING_KEYS)) {
-    const v = settings.get(key)
-    if (v) values.set(key, new TextDecoder().decode(v))
-  }
-  if (!values.size) return
-  sharing.state = takeSharing(sharing.state, values)
-  sharingState.value = sharing.state
 }
 
 /**
@@ -1815,41 +1813,6 @@ async function sendSpot(personId: string, text: string, kind: number, level: num
   return !!sent
 }
 
-/**
- * What [personId] shows of its place to us now (ADR 0121 §3), as the core last heard it; `null` if nothing or the
- * level is over. For „Standort freigeben“, so that a sharing the other side set up is recognized.
- */
-export function theirLevel(personId: string): Level | null {
-  const now = Date.now()
-  const p = core?.places().find((x) => x.person === personId && (Number(x.until) === 0 || Number(x.until) > now))
-  return p ? levelOfWire(p.level) : null
-}
-
-/** „Standort freigeben“ (ADR 0123 §2): asks [personId] that both see each other at [level]; nothing goes out before the yes. */
-export async function askSharing(personId: string, level: Level): Promise<boolean> {
-  const sent = await sendSpot(personId, texts.place.mutualMessage, SPOT.SHARE, wireOf(level))
-  refreshSharings()
-  return sent
-}
-
-/** The answer to the open question of [personId]: [accept] at the level asked for, or no. */
-export async function answerSharing(personId: string, accept: boolean): Promise<boolean> {
-  const s = sharings.value.get(personId)
-  if (!s?.asked || s.askedByUs) return false
-  const t = texts.place
-  const sent = await sendSpot(personId, accept ? t.mutualYesMessage : t.mutualNoMessage, SPOT.SHARED, accept ? wireOf(s.asked) : 0)
-  refreshSharings()
-  return sent
-}
-
-/** Takes back the own open question to [personId]. */
-export async function withdrawSharing(personId: string): Promise<boolean> {
-  if (!sharings.value.get(personId)?.askedByUs) return false
-  const sent = await sendSpot(personId, texts.place.sharingWithdrawnMessage, SPOT.WITHDRAWN, -1)
-  refreshSharings()
-  return sent
-}
-
 /** Ends the sharing with [personId] for both, an open question with it. */
 export async function endSharing(personId: string): Promise<boolean> {
   const s = sharings.value.get(personId)
@@ -1857,18 +1820,6 @@ export async function endSharing(personId: string): Promise<boolean> {
   const sent = await sendSpot(personId, texts.place.mutualEndedMessage, SPOT.ENDED, -1)
   refreshSharings()
   return sent
-}
-
-/** The level a wire value stands for, for the cards. */
-export function levelOfSpot(wire: number | undefined): Level {
-  return levelOfWire(wire ?? 0)
-}
-
-/** A person asks us to be its SOS contact: the dialog shows it; a quiet notification if the page is not in front. */
-function onSosAsked(person: string) {
-  refreshSos()
-  if (foreground.value) return
-  void showNotification(texts.sos.askTitle(personName(person)), texts.sos.askNotice, `sos-ask:${person}`, {}, { silent: true })
 }
 
 // --- Notifications -----------------------------------------------------------------------------------------
@@ -1907,8 +1858,7 @@ async function showNotification(
 }
 
 function openFromNotification(d: { conv?: string | null; channel?: string | null }) {
-  if (d.channel?.startsWith('alive:')) openLifeSign()
-  else if (d.channel) openRequest.value = d.channel
+  if (d.channel) openRequest.value = d.channel
   else if (d.conv) open(d.conv)
 }
 

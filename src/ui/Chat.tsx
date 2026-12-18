@@ -5,7 +5,6 @@ import { Fragment, type ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { texts } from '../i18n'
 import { LIMITS, mimeOf, prepareFile, type Prepared } from '../core/media'
-import type { AboLimit } from '../core/abo'
 import { addToDraft, draftFiles, draftPassedOn, draftText, incomingDrafts, saveDraftFiles, saveDraftPassedOn, saveDraftText, takeIncoming } from '../core/drafts'
 import { findInviteLinks, withoutInviteLinks, type InviteLink } from '../core/invites'
 import { introState, introStatus } from '../core/requests'
@@ -57,20 +56,20 @@ import {
   supportPeer,
   acceptIntro,
   sentRequests,
+  newFrom,
 } from '../core/session'
 import type { LinkPreview } from 'anmp-core'
 import { Avatar } from './Avatar'
 import { Button, Confirm, CopyLink, Dialog, Qr } from './components'
 import { formatDay, formatListTime, formatSize, formatTime, formatVoiceDuration, isSameDay, seekTarget, splitLinks } from './format'
 import * as Icons from './icons'
-import { SharingDialog, SpotEvent, canShareWith } from './Place'
+import { SpotEvent } from './Place'
 import { SosEventCard } from './Requests'
 import { SystemCard } from './SystemCard'
 import { openViewer, type ViewerItem } from './Viewer'
-import { AboLimitHint } from './AboLimitHint'
 import { FileActionDialog, type FileAction, type FileItem } from './FileActions'
 import { insertEmoji } from './emoji'
-import { chatSearch, dialog, dialogLink, forwarding, pane, section, supportKind } from './nav'
+import { chatSearch, dialog, dialogLink, forwarding, jump, pane, section, supportKind } from './nav'
 
 /** For selection as in the app (Reaction.CHOICES). */
 const CHOICES = ['👍', '❤️', '😂', '😮', '😢', '🙏']
@@ -110,6 +109,30 @@ export function Chat({ conv }: { conv: ConvKey }) {
     const el = scroller.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [list.value.length, conv, searching])
+
+  // „Neue Nachrichten“: where reading goes on. If the line is above what is visible after opening, it goes to the top.
+  const fresh = newFrom.value?.conv === conv ? newFrom.value.id : null
+  useLayoutEffect(() => {
+    const el = scroller.current
+    const line = fresh ? document.getElementById('new-line') : null
+    if (!el || !line) return
+    if (line.offsetTop < el.scrollTop) {
+      stick.current = false
+      el.scrollTop = Math.max(0, line.offsetTop - 12)
+    }
+  }, [fresh, conv])
+
+  // A hit of the search in all messages: scroll to it once the conversation is here.
+  const wanted = jump.value?.conv === conv ? jump.value.id : null
+  useEffect(() => {
+    if (!wanted) return
+    const m = list.value.find((x) => x.id === wanted)
+    jump.value = null
+    if (m) jumpTo(m)
+  }, [wanted])
+
+  // Files dropped anywhere on the conversation go to the input (the input shows them before sending).
+  const dropFiles = useRef<((files: FileList) => void) | null>(null)
 
   useEffect(() => {
     stick.current = true
@@ -152,12 +175,23 @@ export function Chat({ conv }: { conv: ConvKey }) {
   const subtitle = circle ? texts.chat.members(circle.members.length) : texts.chat.direct
 
   return (
-    <section class="chat" aria-label={convName(conv)}>
+    <section
+      class="chat"
+      aria-label={convName(conv)}
+      onDragOver={(e) => {
+        if (writable && !searching && e.dataTransfer?.types.includes('Files')) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        if (e.defaultPrevented || !writable || searching || !e.dataTransfer?.files.length) return
+        e.preventDefault()
+        dropFiles.current?.(e.dataTransfer.files)
+      }}
+    >
       <header class="chat-head">
         <button type="button" class="icon-btn back-btn" aria-label={texts.nav.back} onClick={() => open(null)}>
           <Icons.Back />
         </button>
-        <button type="button" class="chat-title" onClick={() => (pane.value = 'details')} title={kind === 'circle' ? texts.circle.details : texts.contact.details}>
+        <button type="button" class="chat-title" aria-expanded={pane.value === 'details'} onClick={() => (pane.value = pane.value === 'details' ? 'chat' : 'details')} title={kind === 'circle' ? texts.circle.details : texts.contact.details}>
           <Avatar id={id} kind={kind === 'circle' ? 'circle' : 'person'} size={40} image={circle?.image ?? person?.image ?? null} />
           <span>
             <span class="chat-name">
@@ -172,6 +206,16 @@ export function Chat({ conv }: { conv: ConvKey }) {
             <Icons.Search />
           </button>
         )}
+        <button
+          type="button"
+          class={`icon-btn details-toggle ${searching ? 'head-action' : ''} ${pane.value === 'details' ? 'active' : ''}`}
+          aria-pressed={pane.value === 'details'}
+          aria-label={texts.shell.details}
+          title={texts.shell.details}
+          onClick={() => (pane.value = pane.value === 'details' ? 'chat' : 'details')}
+        >
+          <Icons.Details />
+        </button>
       </header>
       {searching ? (
         <ChatSearch list={list.value} onClose={() => setSearching(false)} onOpen={jumpTo} />
@@ -208,6 +252,11 @@ export function Chat({ conv }: { conv: ConvKey }) {
               return (
                 <Fragment key={m.id}>
                   {newDay && <div class="day">{formatDay(m.ts)}</div>}
+                  {m.id === fresh && (
+                    <div id="new-line" class="new-line" role="separator">
+                      <span>{texts.chat.newMessages}</span>
+                    </div>
+                  )}
                   {m.system || ((m.spot || m.intro) && !m.deleted) ? (
                     // What the app itself puts into the chat is a system card in the middle, the same for everyone,
                     // without menu, reactions or deleting (ADR 0121 §26, 0123 §5, 0116).
@@ -247,7 +296,7 @@ export function Chat({ conv }: { conv: ConvKey }) {
               {notice}
             </p>
           )}
-          <Composer conv={conv} removed={!!circle?.removed} reply={replying} onCancelReply={() => setReply(null)} />
+          <Composer conv={conv} removed={!!circle?.removed} reply={replying} onCancelReply={() => setReply(null)} dropFiles={dropFiles} />
         </>
       )}
     </section>
@@ -257,7 +306,7 @@ export function Chat({ conv }: { conv: ConvKey }) {
 // --- Search in the chat ------------------------------------------------------------------------------------------
 
 /** Excerpt around the first match, with highlighting. */
-function Snippet({ text, query }: { text: string; query: string }) {
+export function Snippet({ text, query }: { text: string; query: string }) {
   const i = text.toLocaleLowerCase().indexOf(query.trim().toLocaleLowerCase())
   if (i < 0) return <>{text}</>
   const start = Math.max(0, i - 40)
@@ -1101,9 +1150,12 @@ function Composer({
   removed,
   reply,
   onCancelReply,
+  dropFiles,
 }: {
   conv: ConvKey
   removed: boolean
+  /** Filled with the way to add files, for files dropped outside the input. */
+  dropFiles: { current: ((files: FileList) => void) | null }
   /** The message being answered (ADR 0092), or `null`. */
   reply: Msg | null
   onCancelReply: () => void
@@ -1123,14 +1175,11 @@ function Composer({
   const [Picker, setPicker] = useState<EmojiPickerType | null>(null)
   const emojiOpen = useSignal(false)
   const writable = canWrite(conv)
-  const mutualOpen = useSignal(false)
-  const mutualWith = parseKey(conv).kind === 'direct' && canShareWith(parseKey(conv).id) ? parseKey(conv).id : null
   // As in the app (TextLimit, TEXT_HINT_BELOW): input stops at the limit, a hint shortly before it.
   const left = textLeft(text.value, MAX_TEXT_CHARS)
   const tooLong = left < 0
   const limitHint = charsLeftHint(left, TEXT_HINT_BELOW, texts.chat)
   // Attachment too large or too many: hint at the plan that allows more (ADR 0076 §1a), as in the app.
-  const fileLimit = useSignal<AboLimit | null>(null)
 
   // Fetch the draft of the conversation and keep the previous one when switching (as in the app).
   useEffect(() => {
@@ -1176,6 +1225,7 @@ function Composer({
   }, [conv, passedOn.value, text.value, drafts.value])
 
   // Answering: straight into the input.
+  dropFiles.current = (files) => void addFiles(files)
   useEffect(() => {
     if (reply) area.current?.focus()
   }, [reply?.id])
@@ -1207,22 +1257,15 @@ function Composer({
 
   async function addFiles(list: FileList | File[]) {
     problem.value = ''
-    fileLimit.value = null
     const files = [...list]
     const room = LIMITS.perMessage - drafts.value.length
-    if (files.length > room) {
-      problem.value = texts.compose.maxAttachments(LIMITS.perMessage)
-      fileLimit.value = 'attachments'
-    }
+    if (files.length > room) problem.value = texts.compose.maxAttachments(LIMITS.perMessage)
     preparing.value += Math.min(files.length, Math.max(room, 0))
     for (const f of files.slice(0, Math.max(room, 0))) {
       try {
         const p = await prepareFile(f)
         if (!p) problem.value = texts.compose.photoUnreadable
-        else if (p.bytes.length > LIMITS.attachmentBytes) {
-          problem.value = texts.compose.fileTooLarge
-          fileLimit.value = 'attachmentMb'
-        }
+        else if (p.bytes.length > LIMITS.attachmentBytes) problem.value = texts.compose.fileTooLarge
         else {
           const preview = p.type === 'jpg' ? URL.createObjectURL(new Blob([p.bytes as BlobPart], { type: 'image/jpeg' })) : null
           drafts.value = [...drafts.value, { key: crypto.randomUUID(), prepared: p, preview, label: p.name || texts.attachment.photo }]
@@ -1308,7 +1351,6 @@ function Composer({
         if (e.dataTransfer?.files.length) void addFiles(e.dataTransfer.files)
       }}
     >
-      {mutualOpen.value && mutualWith && <SharingDialog personId={mutualWith} onClose={() => (mutualOpen.value = false)} />}
       {passedOn.value && <PassedOnLabel />}
       {reply && <ReplyBar m={reply} onCancel={onCancelReply} />}
       {(drafts.value.length > 0 || preparing.value > 0 || problem.value) && (
@@ -1332,7 +1374,6 @@ function Composer({
           ))}
           {preparing.value > 0 && <span class="muted small">{texts.compose.preparing}</span>}
           {problem.value && <span class="field-error">{problem.value}</span>}
-          {problem.value && fileLimit.value && <AboLimitHint limit={fileLimit.value} />}
         </div>
       )}
       <div class="composer">
@@ -1350,12 +1391,6 @@ function Composer({
         <button type="button" class="icon-btn attach-btn" aria-label={texts.compose.attach} title={texts.compose.attach} onClick={() => picker.current?.click()}>
           <Icons.Paperclip />
         </button>
-        {/* „Standort freigeben“ in a chat with one person (ADR 0123 §2); the app has it in the „+“. */}
-        {mutualWith && (
-          <button type="button" class="icon-btn attach-btn" aria-label={texts.place.sharingMenu} title={texts.place.sharingMenu} onClick={() => (mutualOpen.value = true)}>
-            <Icons.Map />
-          </button>
-        )}
         {/* Take a photo directly as in the app; only on phones and tablets, on a computer `capture` opens no camera. */}
         {touchDevice && (
           <>

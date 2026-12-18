@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { RadioSetupWeb, RadioWifiWeb, type WebEspLoader, type WebFirmwareList, type WebRadioCatalog, type WebRadioOption, type WebRadio, type WebRadioSelection, type WebSerialLine } from 'anmp-core'
 import { texts } from '../i18n'
 import { radioArea, radioAreaAt, radioAreas, radioGateway, radioSoftware } from '../core/session'
-import { currentPosition, locationPermission } from '../core/channels'
+import { currentPosition, locationPermission, watchLocationPermission } from '../core/position'
 import { local } from '../core/storage'
 import {
   drivePicker,
@@ -591,7 +591,7 @@ function AreaPicker({ onArea }: { onArea: (area: string | null) => void }) {
   }
 
   useEffect(() => {
-    void radioAreas().then((list) => {
+    void Promise.all([radioAreas(), watchLocationPermission()]).then(([list]) => {
       setAreas(list)
       if (list.length > 0 && readArea(AREA_CHOICE) === null && locationPermission.peek() === 'granted') void locateArea()
     })

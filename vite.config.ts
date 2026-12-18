@@ -97,11 +97,9 @@ export default defineConfig({
         navigateFallback: 'index.html',
         // Web Push (ADR 0060): notice without content and click on the notice.
         importScripts: ['push-sw.js'],
-        // Area table for official warnings (about 100 kB): only loaded by those who need it, then from the cache.
-        // The same for the emoji names (about 40 kB per language): only once the picker is opened.
-        globIgnores: ['**/regionData-*.js', '**/emoji-data-*.js'],
+        // Emoji names (about 40 kB per language): only loaded once the picker is opened, then from the cache.
+        globIgnores: ['**/emoji-data-*.js'],
         runtimeCaching: [
-          { urlPattern: /\/assets\/regionData-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'regions', expiration: { maxEntries: 2 } } },
           { urlPattern: /\/assets\/emoji-data-[^/]+\.js$/, handler: 'CacheFirst', options: { cacheName: 'emoji', expiration: { maxEntries: 2 } } },
         ],
       },

@@ -27,14 +27,11 @@ describe('offerGuide', () => {
 })
 
 describe('planGuide (ADR 0073 §9)', () => {
-  it('fragt nach Benachrichtigungen und Warnungen, solange beides offen ist', () => {
-    expect(planGuide(true, true, false)).toEqual(['notifications', 'alerts'])
+  it('fragt nach Benachrichtigungen, solange sie offen sind', () => {
+    expect(planGuide(true)).toEqual(['notifications'])
   })
 
   it('lässt Erledigtes und Unmögliches weg', () => {
-    expect(planGuide(false, true, false)).toEqual(['alerts'])
-    expect(planGuide(true, false, false)).toEqual(['notifications'])
-    expect(planGuide(true, true, true)).toEqual(['notifications'])
-    expect(planGuide(false, true, true)).toEqual([])
+    expect(planGuide(false)).toEqual([])
   })
 })

@@ -3,7 +3,8 @@
 
 /**
  * Invitation link of the curated channel with official warnings (NINA), public as in the app
- * (`OFFICIAL_ALERTS_LINK` of the app). Made with the relay (`nina-channel`); empty: then the web app does not show it.
+ * (`OFFICIAL_ALERTS_LINK` of the app). The web app does not offer it (ADR 0131); the core needs it to tell curated
+ * channels from others, and the usage statistics go to it.
  */
 export const OFFICIAL_ALERTS_LINK: string =
   'https://anynear.app/a#pwABAVggro9NwRU2zyAA-5xRZy0U48TOfL5kGHDZABeekQ1utVkCeCtudDdNdV9rQmJfTFE4YU5VeTd1b1ZRbEM4NmRhcThfQXlaT0c0S051WUpzA25XYXJudW5nZW4gTklOQQRYIP1won4MxYXtP4Qd71ghHpSv6Aitf81MsalUYcok2EHqBXifZ2xneXBBRllJSjdlekx2NUFXX3kwUEdqVk11N3FGVUpRdk9uV3F2UHdNbVRodUNqYm1DYkFnTUZHdlNHVndBR0dtcnNLUjFZUUdUc2l2d1lWcVMtRUFCUUViclZlaEx1TU9ZQU5jSjNiME1VZlhnZnJVVzZfWU4wM2tDNWROWTNLMWlkZG1zc2JyV2pldDdIUmlvUkJJZ2RDMmxwaXdFBvU'
@@ -93,20 +94,9 @@ export function statusAt(a: Alert, now: number): AlertStatus {
   return 'active'
 }
 
-/**
- * Location filter for curated channels, only in the browser. [kreis] is the district key from the approximate location
- * (`regions.ts`); `null`: not known yet, then no official alert counts. An alert matches if one of its areas
- * (regional key prefixes) contains the district or lies within it (a warning for all of Hesse `06` matches Frankfurt
- * `06412`). Alerts without an area apply everywhere.
- */
-export function inRegion(a: Alert, kreis: string | null): boolean {
-  return kreis !== null && (a.area.length === 0 || a.area.some((x) => x !== '' && (kreis.startsWith(x) || x.startsWith(kreis))))
-}
-
-/** Alerts that count here: official ones only in the district [kreis]. */
-export function visibleAlerts(alerts: Alert[], channels: Channel[], kreis: string | null): Alert[] {
-  const curated = new Set(channels.filter((c) => c.curated).map((c) => c.id))
-  return alerts.filter((a) => !curated.has(a.channelId) || inRegion(a, kreis))
+/** Alerts that count here: none of the curated channels [curated], which only the app shows (ADR 0131). */
+export function visibleAlerts(alerts: Alert[], curated: ReadonlySet<string>): Alert[] {
+  return alerts.filter((a) => !curated.has(a.channelId))
 }
 
 /** IDs of the alerts that a later one replaces (update or all-clear). */
