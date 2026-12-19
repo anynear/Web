@@ -8,14 +8,14 @@ import { confirmLogin, defaultLoginName, loginInfo, loginNameOk, pendingLogin, t
 import { ownName } from '../core/session'
 import { Button, Dialog, Spinner } from './components'
 
-function message(s: LoginStatus): string {
+function message(s: LoginStatus, atOrg = false): string {
   switch (s) {
     case 'wrong-number':
       return texts.login.wrongNumber
     case 'expired':
       return texts.login.expired
     case 'rejected':
-      return texts.login.rejected
+      return atOrg ? texts.login.orgRejected : texts.login.rejected
     case 'too-many':
       return texts.login.tooMany
     case 'no-chain':
@@ -47,6 +47,7 @@ function LoginDialogFor({ link, close }: { link: string; close: () => void }) {
   const error = useSignal('')
   const over = useSignal(false)
   const done = useSignal('')
+  const linked = useSignal('')
 
   useEffect(() => {
     let live = true
@@ -73,7 +74,8 @@ function LoginDialogFor({ link, close }: { link: string; close: () => void }) {
   async function pick(n: number) {
     const i = info.value
     if (!i || busy.value) return
-    if (!loginNameOk(name.value)) {
+    // An organisation (ADR 0130) knows its member: there is no name to choose.
+    if (!i.org && !loginNameOk(name.value)) {
       error.value = texts.login.badName
       return
     }
@@ -86,29 +88,38 @@ function LoginDialogFor({ link, close }: { link: string; close: () => void }) {
       r = 'offline'
     }
     busy.value = false
-    if (r === 'ok') {
+    if (r === 'ok' && i.kind === 'link') {
+      // Linking happens once and the person looks at the other page meanwhile: the answer stays until closed.
+      linked.value = texts.login.linkDone(i.orgName)
+      over.value = true
+    } else if (r === 'ok') {
       done.value = texts.login.done(i.name)
       over.value = true
       setTimeout(close, 2500)
     } else {
-      error.value = message(r)
+      error.value = message(r, !!i.org)
       over.value = FINAL.includes(r)
     }
   }
 
   const i = info.value
+  const atOrg = !!i?.org
+  const linking = i?.kind === 'link'
+  const title = linked.value ? texts.login.linkedTitle : !i ? texts.login.loading : linking ? texts.login.linkTitle(i.orgName) : texts.login.title(i.name)
   return (
-    <Dialog title={i ? texts.login.title(i.name) : texts.login.loading} onClose={() => !busy.value && close()}>
+    <Dialog title={title} onClose={() => !busy.value && close()}>
       <div class="dialog-body">
         {!i && !error.value && <Spinner />}
-        {i && (
+        {i && !linked.value && (
           <p>
             <strong>{i.domain}</strong>
           </p>
         )}
+        {i && !linked.value && atOrg && !linking && <p>{texts.login.orgLine(i.orgName)}</p>}
+        {i && !linked.value && linking && i.memberName && <p>{texts.login.linkAs(i.memberName, i.memberEmail)}</p>}
         {i && !over.value && (
           <>
-            <label class="field">
+            {!atOrg && <label class="field">
               <span>{texts.login.nameLabel}</span>
               <input
                 class="input"
@@ -121,7 +132,7 @@ function LoginDialogFor({ link, close }: { link: string; close: () => void }) {
                 }}
               />
               <span class="muted">{texts.login.nameHint}</span>
-            </label>
+            </label>}
             <p>{texts.login.pickNumber}</p>
             <div class="login-choices">
               {Array.from(i.choices).map((n) => (
@@ -130,7 +141,7 @@ function LoginDialogFor({ link, close }: { link: string; close: () => void }) {
                 </Button>
               ))}
             </div>
-            <p class="muted">{texts.login.footnote}</p>
+            <p class="muted">{linking ? texts.login.linkFootnote : atOrg ? texts.login.orgFootnote : texts.login.footnote}</p>
           </>
         )}
         {busy.value && (
@@ -139,6 +150,7 @@ function LoginDialogFor({ link, close }: { link: string; close: () => void }) {
           </p>
         )}
         {done.value && <p class="ok">{done.value}</p>}
+        {linked.value && <p class="ok">{linked.value}</p>}
         {error.value && <p class="error">{error.value}</p>}
         <div class="dialog-actions">
           {over.value ? (

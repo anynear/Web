@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { loadEnv } from 'vite'
 import preact from '@preact/preset-vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process'
@@ -66,9 +67,20 @@ function emojiData() {
   }
 }
 
+// Local tests against an own issuer for organisations (VITE_ORG_ISSUER_BASE, ADR 0130): the dev server lets the page
+// reach it. Never part of a build: the CSP of production stays as written in index.html.
+const devOrgIssuer = () => ({
+  name: 'dev-org-issuer',
+  apply: 'serve' as const,
+  transformIndexHtml(html: string) {
+    const base = loadEnv('development', process.cwd(), 'VITE_').VITE_ORG_ISSUER_BASE
+    return base ? html.replace('https://id.org.anynear.app', `https://id.org.anynear.app ${new URL(base).origin}`) : html
+  },
+})
+
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version), __APP_BUILD__: JSON.stringify(build) },
-  plugins: [
+  plugins: [devOrgIssuer(), 
     emojiData(),
     preact(),
     VitePWA({

@@ -110,6 +110,7 @@ import { checkUsageStats, startUsageStats } from './usageStats'
 import { pendingLogin } from './login'
 import { levelOfWire, type Level } from './sharing'
 import { SPOT, spotLineOf } from './spots'
+import { activeOrg, loadOrgs } from './orgs'
 import { HELPERS_KEY, answerSos, endSos, onSosCard, repeatsLastCard, refreshSos, refreshSosCalls, sosAgreed, sosContacts, startSos, takeHelpers } from './sos'
 import { loginLinkFromUrl } from './loginLink'
 
@@ -404,7 +405,8 @@ export async function boot() {
     phase.value = 'revoked'
     return
   }
-  const c = AnmpCoreWeb.Companion.createDefaultWithBlobs(browserStorage(), db.core, '', OFFICIAL_ALERTS_LINK ? [OFFICIAL_ALERTS_LINK] : [])
+  // VITE_ORG_ISSUER_BASE: issuers of organisations for local tests (ADR 0130); unset in production.
+  const c = AnmpCoreWeb.Companion.createDefaultWithBlobs(browserStorage(), db.core, '', OFFICIAL_ALERTS_LINK ? [OFFICIAL_ALERTS_LINK] : [], import.meta.env.VITE_ORG_ISSUER_BASE ?? '')
   core = c
   c.setHost({ sharedContent: (conversation: Conversation, hash: string) => sharedContent(conversation, hash) } as unknown as WebHost)
   startChannels(c, (title, body, tag, o) => void showNotification(title, body, tag, { channel: o.channel }, o), () => foreground.value)
@@ -428,6 +430,7 @@ export async function boot() {
   void c.setting(CONTACT_NAMES_SETTING).then(takeContactNames).catch(() => {})
   startSos(c, local, (circleId) => (circles.value.find((x) => x.id === circleId)?.members ?? []).map((p) => p.id).filter((id) => id !== me.value?.personId))
   refreshSharings()
+  void loadOrgs()
   void keepOwnHistory(c)
   const id = c.identity()
   me.value = { deviceId, personId: id?.personId ?? deviceId }
@@ -768,6 +771,7 @@ function onEvent(e: CoreEvent) {
   if (e instanceof CoreEvent.MemberLeft) return systemLine(e.circleId, texts.system.left(e.name || texts.system.someone))
   if (e instanceof CoreEvent.KeyChanged) return onKeyChanged(e)
   if (e instanceof CoreEvent.ContactRequestsChanged) return void refreshRequests()
+  if (e instanceof CoreEvent.OrganisationsChanged) return void loadOrgs()
   if (e instanceof CoreEvent.SosAsked) return refreshSos()
   if (e instanceof CoreEvent.SosContactsChanged) return refreshSos()
   if (e instanceof CoreEvent.SosChanged) return refreshSosCalls()
@@ -1150,6 +1154,11 @@ export function tagOf(deviceId: string): string {
 
 export async function createCircle(name: string): Promise<string> {
   const c = await core!.createCircle(name.trim())
+  // Made in the view of an organisation, it belongs to it (ADR 0130 §4).
+  if (activeOrg.value) {
+    await core!.assignToOrganisation('c', c.id, activeOrg.value)
+    await loadOrgs()
+  }
   refresh()
   return c.id
 }
@@ -1202,6 +1211,9 @@ export async function addContact(link: string): Promise<string> {
 
 // --- Contact requests and introductions (ADR 0116) ----------------------------------------------------
 
+/** This long after linking, a browser may still be catching up with what the other devices already know. */
+const CATCH_UP_MS = 10 * 60_000
+
 export async function refreshRequests() {
   if (!core) return
   const before = new Set(contactRequests.value.map((r) => r.person))
@@ -1213,7 +1225,11 @@ export async function refreshRequests() {
   // the app (an expired one ended without an answer).
   const at = Date.now()
   const sentNow = new Set(sentRequests.value.map((r) => r.person))
-  const answered = sentBefore.filter((r) => !sentNow.has(r.person) && (!r.until || Number(r.until) > at))
+  // A browser linked a moment ago still catches up with the person's other devices: requests from before it joined
+  // come and go in that time, and they were answered long ago. No line „… hat zugestimmt“ dated today for those.
+  const joined = Number(core.ownDevices().find((d) => d.deviceId === me.value?.deviceId)?.added ?? 0)
+  const catchingUp = at - joined < CATCH_UP_MS
+  const answered = sentBefore.filter((r) => !sentNow.has(r.person) && (!r.until || Number(r.until) > at) && !(catchingUp && Number(r.ts) < joined))
   // A request over a contact link names the device, not the person: the line goes to the chat with the person.
   if (answered.length) refresh()
   void save(answered.map((r) => ({ id: `sys|${newMid()}`, conv: directKey(personOfDevice(r.deviceId ?? r.person)), outgoing: false, text: texts.people.requestAnsweredLine(r.name), ts: at, attachments: [], system: true })))

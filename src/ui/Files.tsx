@@ -1,5 +1,6 @@
 // Storage (ADR 0041) and circle storage (ADR 0049): list from the relays, upload, open, save, delete.
 // Photos are downscaled as in the app and saved without metadata; other files stay as they are.
+import { activeOrg, circleSide } from '../core/orgs'
 import { useSignal } from '@preact/signals'
 import { DocIndex, DocItem, DocKind, FileOrder, FileTitles, type StoredFile } from 'anmp-core'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -86,7 +87,7 @@ export function FilesHome() {
  * entry stays in its storage; deleting asks with the text of that storage. Deliberately no mixed gallery.
  */
 function FilesSearch() {
-  const live = circles.value.filter((c) => !c.removed && !isSupportCircle(c.id))
+  const live = circles.value.filter((c) => !c.removed && !isSupportCircle(c.id) && circleSide(c.id) === activeOrg.value)
   const places: { scope: StoreScope; title: string }[] = [{ scope: 'mine', title: texts.files.justForMe }, ...live.map((c) => ({ scope: c.id, title: c.name }))]
   const lists = useSignal<Record<string, StoredFile[] | null>>({})
   const loading = useSignal(true)

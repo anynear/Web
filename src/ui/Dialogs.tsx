@@ -9,6 +9,7 @@ import { addContact, createCircle, joinCircle, open, ownContactLink, ownName, pr
 import { contactPicker, mailHref, pickPhoneNumbers, smsHref, smsNumber } from '../core/phoneInvite'
 import { Button, CopyLink, Dialog, Qr, Spinner } from './components'
 import { dialog, dialogLink, pane } from './nav'
+import { LinkOrg } from './Orgs'
 
 export function Dialogs() {
   const close = () => {
@@ -24,6 +25,8 @@ export function Dialogs() {
       return <LinkDialog kind="contact" close={close} />
     case 'ownContact':
       return <OwnContact close={close} />
+    case 'linkOrg':
+      return <LinkOrg close={close} />
     case 'inviteContact':
       return <InviteContact close={close} />
     default:

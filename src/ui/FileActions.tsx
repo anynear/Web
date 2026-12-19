@@ -1,5 +1,6 @@
 // Downloading and saving to storage for attachments, as in the app (ChatAttachments.kt): always after confirmation,
 // when saving with a choice of storage (my storage or that of a circle, ADR 0040, 0049).
+import { activeOrg, circleSide } from '../core/orgs'
 import { texts } from '../i18n'
 import { LIMITS, prepareFile, saveUrl } from '../core/media'
 import { circles, putStored, spaceState, storage, type StoreScope } from '../core/session'
@@ -42,7 +43,7 @@ export function FileActionDialog({ action, onClose, onDone }: { action: FileActi
   }
   const targets: { scope: StoreScope; name: string; done: string }[] = [
     { scope: 'mine', name: texts.files.justForMe, done: texts.viewer.addedToMine },
-    ...circles.value.filter((c) => !c.removed).map((c) => ({ scope: c.id, name: c.name, done: texts.viewer.addedTo(c.name) })),
+    ...circles.value.filter((c) => !c.removed && circleSide(c.id) === activeOrg.value).map((c) => ({ scope: c.id, name: c.name, done: texts.viewer.addedTo(c.name) })),
   ]
   return (
     <Dialog title={texts.viewer.chooseStore(n)} onClose={onClose}>

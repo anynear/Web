@@ -1,6 +1,7 @@
 // Alerts (ADR 0062 §9): what is active right now on top of the sidebar, the channels in its section „Kanäle“; official
 // warnings and signs of life are in the app only (ADR 0131). In the middle a channel with history, settings of this browser and, for the owner,
 // sending, sharing and addresses for devices. Alarms arrive in the browser only as a normal notification (§6).
+import { SideRow } from './Orgs'
 import { useSignal } from '@preact/signals'
 import { useEffect, useState } from 'preact/hooks'
 import { texts } from '../i18n'
@@ -322,6 +323,7 @@ export function ChannelPage({ id }: { id: string }) {
         </header>
         <div class="page-body">
           <BrowserSettings channel={channel} />
+          <SideRow kind="a" id={channel.id} />
           {channel.owner && !channel.curated && <Subscribers channel={channel} />}
           {channel.owner && <Advanced channel={channel} />}
           <Section>
