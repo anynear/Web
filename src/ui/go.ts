@@ -1,6 +1,7 @@
 // Where a click in the sidebar, the search or a menu leads: one place decides what the middle shows.
 import type { ConvKey } from '../core/messages'
 import { open } from '../core/session'
+import { channelSide, convSide, showSide } from '../core/orgs'
 import { alertSel, chatSearch, filesQuery, filesSel, jump, newMessage, pane, section, settingsAnchor, supportKind } from './nav'
 
 /** Wide enough for the details next to the conversation; narrower screens show them instead of it. */
@@ -8,6 +9,7 @@ const wide = () => typeof matchMedia === 'function' && matchMedia('(min-width: 1
 
 /** Opens a conversation; open details stay open on a wide screen and follow the conversation. */
 export function goConv(key: ConvKey) {
+  showSide(convSide(key))
   newMessage.value = false
   section.value = 'messages'
   pane.value = pane.value === 'details' && wide() ? 'details' : 'chat'
@@ -24,6 +26,7 @@ export function goMessage(key: ConvKey, id: string) {
 
 /** Opens a channel. The conversation closes, so that nothing there counts as read meanwhile. */
 export function goChannel(id: string) {
+  showSide(channelSide(id))
   open(null)
   newMessage.value = false
   pane.value = 'chat'

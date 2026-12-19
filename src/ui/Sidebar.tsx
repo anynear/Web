@@ -9,7 +9,8 @@ import { spotLineOf } from '../core/spots'
 import { parseKey, sortOverview, type ConvKey } from '../core/messages'
 import { rows as channelRows } from '../core/channels'
 import { groupConvs, loadCollapsed, saveCollapsed, type SideSection } from '../core/sidebar'
-import { circles, listedConvs, loadingCircles, loadingMailbox, openConv, people, personName, stillLoading, summaries } from '../core/session'
+import { circles, me, ownImage, ownName, listedConvs, loadingCircles, loadingMailbox, openConv, people, personName, stillLoading, summaries } from '../core/session'
+import { activeOrg, convSide, organisations, setActiveOrg } from '../core/orgs'
 import { Avatar } from './Avatar'
 import * as Icons from './icons'
 import { RequestsLine } from './Requests'
@@ -35,8 +36,17 @@ interface Entry {
   unread: number
 }
 
-/** All listed conversations, newest first; also what the quick switcher of the top bar offers. */
-export const entries = computed<Entry[]>(() => {
+/** Unread messages per side ('' = private), so the switch shows where something waits. */
+export const sideUnread = computed(() => {
+  const out = new Map<string, number>()
+  for (const e of allEntries.value) if (e.unread > 0) out.set(convSide(e.key), (out.get(convSide(e.key)) ?? 0) + e.unread)
+  return out
+})
+
+/** The listed conversations of the side shown (ADR 0130 §4), newest first; also what the quick switcher of the top bar offers. */
+export const entries = computed<Entry[]>(() => allEntries.value.filter((e) => convSide(e.key) === activeOrg.value))
+
+const allEntries = computed<Entry[]>(() => {
   const sums = summaries.value
   const list = listedConvs.value.map((key) => {
     const { kind, id } = parseKey(key)
@@ -97,15 +107,38 @@ function SideGroup({ id, title, add, children }: { id: SideSection; title: strin
   )
 }
 
-/** The switch between „Privat“ and organisations (ADR 0130); so far there is only „Privat“. */
+/** The switch between „Privat“ and the organisations (ADR 0130 §4): one entry each, with the number of what is unread there. */
 export function Rail() {
   const settings = pane.value === 'settings' || pane.value === 'support'
   return (
     <nav class="rail" aria-label={texts.appName}>
       <img class="rail-logo" src="/brand/anynear-emblem-on-dark.svg" alt="anynear" width="36" height="31" />
       <div class="rail-items">
-        <button type="button" class={`rail-item ${settings ? '' : 'active'}`} aria-current={settings ? undefined : 'true'} onClick={goHome}>
-          <Icons.Person /> <span>{texts.shell.personal}</span>
+        {/* The private side shows who is signed in: the own picture and name, as in the app's tab bar. */}
+        {[{ org: '', name: ownName.value || texts.shell.personal }, ...organisations.value].map((o) => {
+          const on = !settings && activeOrg.value === o.org
+          const n = on ? 0 : (sideUnread.value.get(o.org) ?? 0)
+          return (
+            <button
+              key={o.org}
+              type="button"
+              class={`rail-item ${on ? 'active' : ''}`}
+              aria-current={on ? 'true' : undefined}
+              title={o.name}
+              onClick={() => {
+                setActiveOrg(o.org)
+                goHome()
+              }}
+            >
+              {o.org ? <Avatar id={o.org} kind="circle" size={32} /> : ownImage.value ? <img class="avatar" src={ownImage.value} width="32" height="32" alt="" /> : me.value ? <Avatar id={me.value.personId} kind="person" size={32} /> : <Icons.Person />}
+              <span>{o.name}</span>
+              {n > 0 && <span class="rail-count">{n}</span>}
+            </button>
+          )
+        })}
+        <button type="button" class="rail-item rail-add" title={texts.login.orgLinkRow} onClick={() => (dialog.value = 'linkOrg')}>
+          <Icons.Plus />
+          <span>{texts.login.orgAdd}</span>
         </button>
       </div>
       <button type="button" class={`rail-item ${settings ? 'active' : ''}`} aria-current={settings ? 'true' : undefined} aria-label={texts.nav.settings} title={texts.nav.settings} onClick={() => goSettings()}>

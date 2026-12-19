@@ -1,4 +1,5 @@
 // „Neue Nachricht“ (NewMessageScreen): circles and contacts to write to, plus „Kontakt hinzufügen“.
+import { activeOrg, circleSide, personSide } from '../core/orgs'
 import { computed, useSignal } from '@preact/signals'
 import { texts } from '../i18n'
 import { circleKey, directKey, type ConvKey } from '../core/messages'
@@ -13,7 +14,7 @@ import { forwardInto, forwardPreview } from './Chat'
 /** All known people except oneself, by name. */
 const contacts = computed<Person[]>(() => {
   const own = me.value?.personId
-  return [...people.value.values()].filter((p) => p.id !== own && p.id !== supportPeer.value).sort((a, b) => a.name.localeCompare(b.name))
+  return [...people.value.values()].filter((p) => p.id !== own && p.id !== supportPeer.value && personSide(p.id) === activeOrg.value).sort((a, b) => a.name.localeCompare(b.name))
 })
 
 /** Where one knows someone from: „direkter Kontakt“, the shared circles or both. */
@@ -38,7 +39,7 @@ function matches(query: string, ...values: (string | undefined)[]): boolean {
 /** Circles and contacts whose name fits [q], without those in [exclude] (conversation keys). */
 export function pickHits(q: string, exclude: ReadonlySet<string> = new Set()): { circles: CircleView[]; people: Person[] } {
   return {
-    circles: circles.value.filter((c) => !c.removed && !exclude.has(circleKey(c.id)) && matches(q, c.name)),
+    circles: circles.value.filter((c) => !c.removed && circleSide(c.id) === activeOrg.value && !exclude.has(circleKey(c.id)) && matches(q, c.name)),
     people: contacts.value.filter(
       (p) => !exclude.has(directKey(p.id)) && matches(q, p.name, p.profileName, ...p.circles.map((id) => circles.value.find((c) => c.id === id)?.name)),
     ),

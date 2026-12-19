@@ -35,6 +35,7 @@ import { MAX_CONTACT_NAME } from '../core/contactNames'
 import { circleSummary, originOf } from './People'
 import { StoreList } from './Files'
 import * as Icons from './icons'
+import { SideRow } from './Orgs'
 import { chatSearch, pane } from './nav'
 
 export function Details({ conv }: { conv: ConvKey }) {
@@ -98,6 +99,7 @@ function CircleDetails({ id }: { id: string }) {
           </div>
         </Section>
       )}
+      {!isSupportCircle(id) && <SideRow kind="c" id={id} />}
       {members.length > 0 && (
         <Section title={texts.circle.members}>
           {members.map((p) => (
@@ -323,6 +325,7 @@ function ContactDetails({ id }: { id: string }) {
           ))}
         </Section>
       )}
+      {p && p.id !== supportPeer.value && <SideRow kind="p" id={id} />}
       <Section title={texts.contact.advanced} footer={invited || undefined}>
         {writable && invitable.length > 0 && <Row icon={<Icons.Circle />} title={texts.contact.inviteToCircle} onClick={() => setAsk('invite')} />}
         <Row icon={<Icons.Trash />} title={texts.contact.deleteHistory} onClick={() => setAsk('history')} />

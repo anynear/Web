@@ -30,6 +30,7 @@ import { pane, settingsAnchor, supportKind } from './nav'
 import { setUsageStats, usageStatsLast, usageStatsOn, usageStatsTestMode } from '../core/usageStats'
 import { CrashReportsRow } from './CrashReport'
 import { SosSwitchOff } from './Sos'
+import { OrganisationsSection } from './Orgs'
 
 export function Settings() {
   const name = useSignal(ownName.value)
@@ -127,6 +128,8 @@ export function Settings() {
         {isSupportIdentity.value && <PublicContact />}
 
         <SosSwitchOff />
+
+        <OrganisationsSection />
 
         <Section id="devices" title={texts.settings.devices} footer={texts.settings.devicesText}>
           {ownDevices.value.map((d) => (

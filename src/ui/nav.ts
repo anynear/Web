@@ -6,7 +6,7 @@ import { isRadioPath } from '../core/radioSetup'
 export type Section = 'messages' | 'files' | 'alerts'
 /** `details`: the conversation with its details in the column on the right. */
 export type Pane = 'chat' | 'details' | 'settings' | 'support' | 'radio' | 'requests'
-export type DialogKind = 'startCircle' | 'joinCircle' | 'addContact' | 'inviteContact' | 'createChannel' | 'joinChannel' | 'ownContact' | null
+export type DialogKind = 'startCircle' | 'joinCircle' | 'addContact' | 'inviteContact' | 'createChannel' | 'joinChannel' | 'ownContact' | 'linkOrg' | null
 
 /** What the middle shows: a conversation, the storage (with passwords) or a channel; chosen in the sidebar (ADR 0131 §3). */
 export const section = signal<Section>('messages')

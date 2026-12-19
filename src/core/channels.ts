@@ -21,6 +21,7 @@ import {
 } from './alerts'
 import { type Acks, SETTING_KEY, ack, decodeAcks, encodeAcks, isAcked, pruneAcks, takeRemoteAcks, unack } from './alertAcks'
 import { local } from './storage'
+import { activeOrg, assignSide, channelSide } from './orgs'
 
 /** A browser notification; [tag] replaces an earlier one with the same tag. */
 export type Notifier = (title: string, body: string, tag: string, options: { requireInteraction: boolean; channel: string }) => void
@@ -58,9 +59,11 @@ export const acks = signal<Acks>(pruneAcks(decodeAcks(local.get('alerts.acked'))
 export const active = computed(() => allActive.value.filter((a) => !isAcked(acks.value, a.id)))
 /** Active but acknowledged: hidden, on request shown quietly below. */
 export const ackedActive = computed(() => allActive.value.filter((a) => isAcked(acks.value, a.id)))
-export const rows = computed(() => channelRows(channels.value, alerts.value, seen.value))
+/** The channels of the side shown (ADR 0130 §4); alerts of the others still notify. */
+const shown = computed(() => channels.value.filter((c) => channelSide(c.id) === activeOrg.value))
+export const rows = computed(() => channelRows(shown.value, alerts.value, seen.value))
 /** Number at „Meldungen“ and on the icon: only channels in the list count, an alert of a left channel cannot be read away. */
-export const unread = computed(() => unreadCount(alerts.value, seen.value, channels.value))
+export const unread = computed(() => unreadCount(alerts.value, seen.value, shown.value))
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = local.get(key)
@@ -319,6 +322,8 @@ export function onSettings(settings: ReadonlyMap<string, Uint8Array>) {
 
 export async function createChannel(name: string): Promise<Channel> {
   const c = channelOf(await core!.createChannel(name.trim()))
+  // Made in the view of an organisation, it belongs to it.
+  if (activeOrg.value) await assignSide('a', c.id, activeOrg.value)
   refreshChannels()
   return c
 }
